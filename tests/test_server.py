@@ -5,8 +5,7 @@ from functools import partial
 from http.server import ThreadingHTTPServer
 
 import pytest
-
-from karaokeizer.serve_karaoke import RangeRequestHandler
+from karaokeizer.serve_karaoke import KaraokeHTTPServer, RangeRequestHandler
 
 
 @pytest.fixture
@@ -47,6 +46,14 @@ def test_server_allows_only_packaged_ssli_to_be_same_origin_framed(local_server)
         assert "frame-ancestors 'self'" in response.headers["Content-Security-Policy"]
 
 
+def test_server_allows_packaged_ssli_under_album_subdirectory(local_server, tmp_path):
+    nested = tmp_path / "album" / "karaoke" / "ssli"
+    nested.mkdir(parents=True)
+    (nested / "index.html").write_text("SSLI", encoding="utf-8")
+    with request(local_server, "/album/karaoke/ssli/index.html") as response:
+        assert "frame-ancestors 'self'" in response.headers["Content-Security-Policy"]
+
+
 def test_server_rejects_bad_host_and_directory_listing(local_server):
     with pytest.raises(urllib.error.HTTPError) as bad_host:
         request(local_server, "/media.bin", host="attacker.example")
@@ -54,3 +61,7 @@ def test_server_rejects_bad_host_and_directory_listing(local_server):
     with pytest.raises(urllib.error.HTTPError) as listing:
         request(local_server, "/")
     assert listing.value.code == 403
+
+
+def test_server_backlog_supports_multistem_fanout():
+    assert KaraokeHTTPServer.request_queue_size >= 32

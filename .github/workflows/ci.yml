@@ -42,7 +42,13 @@ jobs:
       - run: git -C .tmp/ssli-source fetch --depth 1 origin 882a1e061d75c3db95b6e63fd8ab9980102e24d4 && git -C .tmp/ssli-source checkout --detach FETCH_HEAD
       - run: karaokeizer-prepare-ssli .tmp/ssli-source .tmp/ssli-built
       - run: karaokeizer-manifest-ssli .tmp/ssli-built
-      - run: pytest -q tests/browser
+      - name: Mandatory incident regression suite
+        run: pytest -q tests/browser/test_instrument_regression_build.py
+        env:
+          KARAOKEIZER_BROWSER_TESTS: "1"
+          KARAOKEIZER_REAL_SSLI_ROOT: ${{ github.workspace }}/.tmp/ssli-built
+      - name: Complete browser suite
+        run: pytest -q tests/browser
         env:
           KARAOKEIZER_BROWSER_TESTS: "1"
           KARAOKEIZER_REAL_SSLI_ROOT: ${{ github.workspace }}/.tmp/ssli-built

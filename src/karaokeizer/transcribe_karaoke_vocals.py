@@ -36,6 +36,18 @@ def main() -> int:
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--compute-type", default="int8")
     parser.add_argument("--beam-size", type=int, default=5)
+    parser.add_argument(
+        "--condition-on-previous-text",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Carry decoded text between windows. Disabled by default to prevent song-length hallucination loops.",
+    )
+    parser.add_argument(
+        "--vad-filter",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Use speech VAD. Disabled by default because sung entrances are often misclassified as non-speech.",
+    )
     parser.add_argument("--initial-prompt", default="", help="Optional literal lyric context; never use instructions")
     parser.add_argument("--limit", type=int, default=0, help="Only process the first N tracks")
     parser.add_argument("--start-track", type=int, default=1)
@@ -78,7 +90,8 @@ def main() -> int:
         "beam_size": args.beam_size,
         "language": "en",
         "word_timestamps": True,
-        "condition_on_previous_text": True,
+        "condition_on_previous_text": args.condition_on_previous_text,
+        "vad_filter": args.vad_filter if args.backend == "faster-whisper" else None,
         "initial_prompt_sha256": hashlib.sha256(args.initial_prompt.encode("utf-8")).hexdigest(),
     }
     if args.backend == "faster-whisper":
@@ -113,7 +126,11 @@ def main() -> int:
         if args.backend == "faster-whisper":
             segments_iter, info = model.transcribe(
                 str(vocal), language="en", beam_size=args.beam_size, word_timestamps=True,
-                vad_filter=False, condition_on_previous_text=True, initial_prompt=prompt,
+                vad_filter=args.vad_filter,
+                condition_on_previous_text=args.condition_on_previous_text,
+                initial_prompt=prompt,
+                temperature=0,
+                hallucination_silence_threshold=1.0,
             )
             raw_segments = list(segments_iter)
             detected_language = info.language
@@ -122,7 +139,11 @@ def main() -> int:
         else:
             result = model.transcribe(
                 str(vocal), language="en", beam_size=args.beam_size, word_timestamps=True,
-                condition_on_previous_text=True, initial_prompt=prompt, fp16=False,
+                condition_on_previous_text=args.condition_on_previous_text,
+                initial_prompt=prompt,
+                fp16=False,
+                temperature=0,
+                hallucination_silence_threshold=1.0,
             )
             raw_segments = result["segments"]
             detected_language = result.get("language", "en")

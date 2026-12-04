@@ -24,6 +24,9 @@ from .ssli_manifest import MANIFEST_NAME, validate_manifest
 SCHEMA = "karaoke-overlay/v1"
 KEY_METHOD = "cqt_chroma_ks-v1"
 RHYTHM_METHOD = "librosa-beat-accent-phase-v1"
+# This identifies the cached pYIN contour only. Note-event binding is always
+# recomputed from that contour, so binding changes must not invalidate the
+# expensive audio analysis cache.
 PITCH_METHOD = "pyin-contour-46ms-v2"
 NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 MAJOR_PROFILE = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
@@ -266,6 +269,30 @@ def contour_to_note_events(contour: list[dict], words: list[dict]) -> list[dict]
             current.append(point)
         current.extend(pending_change)
         flush_word_event()
+    # A visibly rendered lyric must never become a white, silent orphan merely
+    # because pYIN missed a short/noisy attack.  Use the nearest detected vocal
+    # pitch as an explicitly estimated fallback; keep the radius bounded so an
+    # isolated Whisper hallucination in a long instrumental passage stays out.
+    bound = {event["word_index"] for event in events}
+    for lyric_word in words:
+        if lyric_word.get("word_index") in bound:
+            continue
+        center = (float(lyric_word["start"]) + float(lyric_word["end"])) / 2
+        nearest = min(contour, key=lambda point: abs(float(point["time"]) - center), default=None)
+        if nearest is None or abs(float(nearest["time"]) - center) > 3.0:
+            continue
+        midi = int(round(float(nearest["midi"])))
+        events.append({
+            "start": round(float(lyric_word["start"]), 3),
+            "end": round(float(lyric_word["end"]), 3),
+            "midi": midi,
+            "note": note_for_midi(midi),
+            "pitch_confidence": 0.0,
+            "lyric": lyric_word.get("text", ""),
+            "word_index": lyric_word.get("word_index"),
+            "estimated": True,
+        })
+    events.sort(key=lambda event: (event["start"], event["end"]))
     return events
 
 
@@ -354,6 +381,41 @@ def segment_timing_errors(segment: dict) -> list[str]:
     return sorted(set(errors))
 
 
+def salvage_timed_segment(segment: dict) -> dict | None:
+    """Keep valid timed words when one malformed Whisper word poisons a segment.
+
+    Segment bounds are metadata and may safely expand to real word bounds. Words
+    with collapsed, duplicate, or materially overlapping timestamps are omitted
+    for remediation; their valid neighbours must not disappear with them.
+    """
+    kept = []
+    seen_starts: set[float] = set()
+    previous_end: float | None = None
+    for raw_word in segment.get("words", []):
+        word = dict(raw_word)
+        start, end = float(word["start"]), float(word["end"])
+        rounded_start = round(start, 3)
+        if end - start <= 0.02 or rounded_start in seen_starts:
+            continue
+        if previous_end is not None and previous_end - start > 0.12:
+            continue
+        kept.append(word)
+        seen_starts.add(rounded_start)
+        previous_end = end
+    if not kept:
+        return None
+    salvaged = {
+        **segment,
+        "start": min(float(segment["start"]), min(float(word["start"]) for word in kept)),
+        "end": max(float(segment["end"]), max(float(word["end"]) for word in kept)),
+        "text": " ".join(str(word.get("text", "")) for word in kept).strip(),
+        "words": kept,
+    }
+    if segment_timing_errors(segment):
+        salvaged["timing_salvaged"] = True
+    return salvaged
+
+
 def filter_lyric_segments(segments: list[dict], transcript: dict) -> tuple[list[dict], str]:
     """Reject Whisper tail hallucinations and tracks without credible vocal content."""
     classification = transcript.get("lyric_classification") or {}
@@ -366,8 +428,9 @@ def filter_lyric_segments(segments: list[dict], transcript: dict) -> tuple[list[
         return [], "rejected_probable_hallucination"
     boilerplate = {"thank you", "thanks", "thank you very much"}
     kept = []
-    for segment in segments:
-        if segment_timing_errors(segment):
+    for raw_segment in segments:
+        segment = salvage_timed_segment(raw_segment)
+        if not segment:
             continue
         normalized = re.sub(r"[^a-z0-9' ]+", "", segment["text"].lower()).strip()
         probabilities = [float(w.get("probability") or 0) for w in segment["words"]]
@@ -507,8 +570,9 @@ def main() -> int:
     failures = []
     player_tracks = []
     for track in album["tracks"]:
-        safe_title = safe_component(track["title"], field=f"track {track['number']} title")
-        transcript_path = args.transcripts / f"{track['number']:02d} - {safe_title}.whisper.json"
+        transcript_name = f"{track['number']:02d} - {track['title']}.whisper.json"
+        safe_component(transcript_name, field=f"track {track['number']} transcript filename")
+        transcript_path = args.transcripts / transcript_name
         if not transcript_path.exists():
             failures.append(f"missing transcript: {track['title']}")
             continue

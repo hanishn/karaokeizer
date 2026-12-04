@@ -4,11 +4,52 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
 
-def audit_transcript(path: Path) -> dict:
+def _normalized_words(text: str) -> list[str]:
+    """Return comparison tokens while ignoring punctuation and case."""
+
+    return re.findall(r"[a-z0-9']+", text.casefold())
+
+
+def audit_phrase_assertions(data: dict, assertions: list[dict]) -> list[dict]:
+    """Fail when a reviewed phrase is absent from its expected time window.
+
+    Acoustic coverage percentages can conceal a short, completely omitted
+    lyric. These assertions turn user/listening-review findings into durable
+    build gates without pretending that speech recognition is ground truth.
+    """
+
+    failures: list[dict] = []
+    words = [word for segment in data.get("segments", []) for word in segment.get("words", [])]
+    for assertion in assertions:
+        start, end = float(assertion["start"]), float(assertion["end"])
+        observed = " ".join(
+            str(word.get("text") or word.get("word") or "")
+            for word in words
+            if float(word["start"]) < end and float(word["end"]) > start
+        )
+        expected_tokens = _normalized_words(str(assertion["text"]))
+        observed_tokens = _normalized_words(observed)
+        phrase_found = any(
+            observed_tokens[index:index + len(expected_tokens)] == expected_tokens
+            for index in range(max(0, len(observed_tokens) - len(expected_tokens) + 1))
+        )
+        if not expected_tokens or not phrase_found:
+            failures.append({
+                "type": "missing_reviewed_phrase",
+                "start": start,
+                "end": end,
+                "expected": assertion["text"],
+                "observed": observed.strip(),
+            })
+    return failures
+
+
+def audit_transcript(path: Path, phrase_assertions: list[dict] | None = None) -> dict:
     """Check one Whisper transcript for structural and timing pathologies."""
     data = json.loads(path.read_text(encoding="utf-8"))
     failures: list[dict] = []
@@ -29,6 +70,12 @@ def audit_transcript(path: Path) -> dict:
             start = float(word["start"])
             end = float(word["end"])
             word_ref = {"segment": segment_index, "word": word_index, "text": word.get("text", ""), "start": start, "end": end}
+            token = str(word.get("text", "")).strip()
+            normalized_token = re.sub(r"[^a-z0-9']", "", token.casefold())
+            if any(ord(character) > 127 for character in token):
+                failures.append({"type": "unexpected_script_word", **word_ref})
+            if len(normalized_token) > 40 or re.search(r"(.)\1{9,}", normalized_token):
+                failures.append({"type": "probable_hallucination_token", **word_ref})
             if end - start <= 0.02:
                 failures.append({"type": "collapsed_word", **word_ref})
             elif end - start < 0.06:
@@ -42,6 +89,7 @@ def audit_transcript(path: Path) -> dict:
                 if overlap > 0.12:
                     failures.append({"type": "word_overlap", **word_ref, "overlap": round(overlap, 3), "previous": previous_word.get("text", "")})
             previous_word = word
+    failures.extend(audit_phrase_assertions(data, phrase_assertions or []))
     return {
         "path": str(path),
         "track": data.get("track"),
@@ -58,10 +106,20 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path, help="Transcript JSON file or directory")
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--phrase-assertions", type=Path,
+        help="Reviewed expected phrases JSON; each assertion names file, start, end, and text",
+    )
     parser.add_argument("--strict", action="store_true", help="Return nonzero when timing failures are found")
     args = parser.parse_args()
     paths = sorted(args.path.glob("*.whisper.json")) if args.path.is_dir() else [args.path]
-    results = [audit_transcript(path) for path in paths]
+    assertion_rows = []
+    if args.phrase_assertions:
+        assertion_rows = json.loads(args.phrase_assertions.read_text(encoding="utf-8"))["assertions"]
+    results = [
+        audit_transcript(path, [row for row in assertion_rows if row["file"] == path.name])
+        for path in paths
+    ]
     report = {
         "schema": "karaoke-transcript-audit/v1",
         "files": len(results),

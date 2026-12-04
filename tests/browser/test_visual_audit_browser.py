@@ -10,7 +10,6 @@ from pathlib import Path
 from urllib.parse import quote
 
 import pytest
-
 from karaokeizer.audit_karaoke_player_visual import main
 from karaokeizer.build_karaoke_overlay import build_html
 

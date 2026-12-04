@@ -1,0 +1,20 @@
+{
+  "schema": "karaokeizer-cleanroom-policy/v1",
+  "demucs_model": "htdemucs",
+  "draft_backend": "faster-whisper",
+  "draft_model": "Systran/faster-whisper-large-v3",
+  "draft_model_revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
+  "draft_compute_type": "int8",
+  "draft_condition_on_previous_text": false,
+  "draft_vad_filter": false,
+  "candidate_models": ["large-v3-turbo", "small.en", "medium.en"],
+  "escalation_model": "large-v3",
+  "terminal_ctc_model": "wav2vec2-asr-base-960h",
+  "beam_size": 1,
+  "maximum_cycles": 10,
+  "source_glob": "*.wav",
+  "track_regex": " - (?P<number>\\d{2}) (?P<title>.+)\\.wav$",
+  "coverage_padding_seconds": 0.8,
+  "minimum_independent_support": 2,
+  "maximum_lexical_disagreement": 0.5
+}

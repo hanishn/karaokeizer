@@ -29,12 +29,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-separation = ["demucs>=4.0,<5"]
+separation = ["numpy>=1.26,<2", "demucs>=4.0,<5"]
+drums = [
+  "numpy>=1.26,<2",
+  "drumscript>=0.4,<1",
+  "drumsep @ git+https://github.com/cukas/drumsep.git@b2ce6c086ad4fe526897845b76b3fe8825ee0f33",
+]
 transcription = ["openai-whisper>=20240930,<20270000"]
 fast-transcription = ["faster-whisper>=1.1,<2"]
 visual-qa = ["playwright>=1.49,<2"]
 dev = ["hatchling>=1.27,<2", "pytest>=8.3,<9", "ruff>=0.8,<1", "playwright>=1.49,<2", "numpy<2.5", "scipy<1.18"]
 all = [
+  "numpy>=1.26,<2",
   "demucs>=4.0,<5",
   "openai-whisper>=20240930,<20270000",
   "faster-whisper>=1.1,<2",
@@ -46,6 +52,17 @@ karaokeizer-album = "karaokeizer.instrumental_album_pipeline:main"
 karaokeizer-transcribe = "karaokeizer.transcribe_karaoke_vocals:main"
 karaokeizer-audit-transcripts = "karaokeizer.audit_karaoke_transcripts:main"
 karaokeizer-audit-album = "karaokeizer.audit_karaoke_album:main"
+karaokeizer-build-coverage = "karaokeizer.build_karaoke_coverage_ledger:main"
+karaokeizer-audit-audio-truth = "karaokeizer.audio_truth:main"
+karaokeizer-build-audio-truth-queue = "karaokeizer.build_audio_truth_queue:main"
+karaokeizer-run-audio-truth-queue = "karaokeizer.run_audio_truth_queue:main"
+karaokeizer-adjudicate-audio-truth = "karaokeizer.adjudicate_audio_truth_queue:main"
+karaokeizer-build-audio-truth-escalation = "karaokeizer.build_audio_truth_escalation:main"
+karaokeizer-build-audio-truth-remediation = "karaokeizer.build_audio_truth_remediation:main"
+karaokeizer-apply-audio-truth-remediation = "karaokeizer.apply_audio_truth_remediation:main"
+karaokeizer-sanitize-audio-truth = "karaokeizer.sanitize_audio_truth_transcripts:main"
+karaokeizer-build-proposal-review-escalation = "karaokeizer.build_proposal_review_escalation:main"
+karaokeizer-reconcile-audio-truth-models = "karaokeizer.reconcile_audio_truth_models:main"
 karaokeizer-compare-transcripts = "karaokeizer.compare_karaoke_transcripts:main"
 karaokeizer-build-escalation = "karaokeizer.build_karaoke_escalation_ledger:main"
 karaokeizer-remediate = "karaokeizer.remediate_karaoke_regions:main"
@@ -57,9 +74,22 @@ karaokeizer-serve = "karaokeizer.serve_karaoke:main"
 karaokeizer-promote = "karaokeizer.promote:main"
 karaokeizer-manifest-ssli = "karaokeizer.ssli_manifest:main"
 karaokeizer-prepare-ssli = "karaokeizer.prepare_ssli:main"
+karaokeizer-multistem = "karaokeizer.multistem:main"
+karaokeizer-classify-roles = "karaokeizer.role_classifier:main"
+karaokeizer-build-drum-sequencer = "karaokeizer.drum_sequencer:main"
+karaokeizer-generate-808-kit = "karaokeizer.drum_kit:main"
+karaokeizer-generate-drum-kit = "karaokeizer.drum_kit:main"
+karaokeizer-build-drum-residual = "karaokeizer.drum_reconstruction:main"
+karaokeizer-render-ssli-drum-kit = "karaokeizer.ssli_drum_kit:main"
+karaokeizer-build-unified-player = "karaokeizer.unified_player:main"
+karaokeizer-integrate-instruments = "karaokeizer.karaoke_instruments:main"
+karaokeizer-transcribe-bass = "karaokeizer.bass_transcription:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/karaokeizer"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

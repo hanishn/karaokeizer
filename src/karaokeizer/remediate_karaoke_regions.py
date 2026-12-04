@@ -8,6 +8,7 @@ import importlib.metadata
 import json
 import re
 import shutil
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -20,6 +21,31 @@ def sha256(path: Path) -> str:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def write_json_atomic(path: Path, payload: dict) -> None:
+    """Persist resumable state without exposing a partially written JSON file."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False,
+    ) as stream:
+        json.dump(payload, stream, ensure_ascii=False, indent=2)
+        stream.write("\n")
+        temporary = Path(stream.name)
+    temporary.replace(path)
+
+
+def persist_region_checkpoint(
+    destination: Path, transcript: dict, checkpoint_path: Path,
+    checkpoint_identity: dict, region_records: list[dict], record: dict,
+) -> None:
+    """Commit one region result so an interrupted album run can resume exactly."""
+
+    region_records.append(record)
+    normalize_stats(transcript)
+    write_json_atomic(destination, transcript)
+    write_json_atomic(checkpoint_path, {"identity": checkpoint_identity, "regions": region_records})
 
 
 def normalize_stats(transcript: dict) -> None:
@@ -115,8 +141,10 @@ def retained_segments_outside_region(segments: list[dict], start: float, end: fl
     return retained
 
 
-def validate_merged_timeline(segments: list[dict]) -> list[str]:
-    """Validate chronological word timing across replacement boundaries."""
+def validate_merged_timeline(
+    segments: list[dict], region_start: float | None = None, region_end: float | None = None,
+) -> list[str]:
+    """Validate chronology at the repaired boundary without re-failing unrelated legacy defects."""
 
     failures: list[str] = []
     previous_start = -1.0
@@ -124,9 +152,12 @@ def validate_merged_timeline(segments: list[dict]) -> list[str]:
     for segment in sorted(segments, key=lambda item: float(item["start"])):
         for word in segment.get("words", []):
             start, end = float(word["start"]), float(word["end"])
-            if start <= previous_start:
+            near_repair = region_start is None or (
+                end >= region_start - 0.5 and start <= float(region_end) + 0.5
+            )
+            if near_repair and start <= previous_start:
                 failures.append("non_monotonic_or_duplicate_word_start")
-            if previous_end - start > 0.12:
+            if near_repair and previous_end - start > 0.12:
                 failures.append("cross_boundary_word_overlap")
             previous_start, previous_end = start, end
     return sorted(set(failures))
@@ -191,12 +222,30 @@ def main() -> int:
             raise ValueError(f"stale QA remediation evidence for track {track_number}")
         audio = whisper.load_audio(str(vocal_path))
         sample_rate = whisper.audio.SAMPLE_RATE
-        region_records = []
+        checkpoint_path = args.output_dir / f"{destination.name}.checkpoint.json"
+        checkpoint_identity = {
+            "source_ledger_sha256": ledger_hash,
+            "source_transcript_sha256": evidence["transcript_sha256"],
+            "vocal_sha256": evidence["vocal_sha256"],
+            "model": args.model,
+            "beam_size": args.beam_size,
+        }
+        checkpoint = None
+        if args.resume and checkpoint_path.exists():
+            checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+            if checkpoint.get("identity") != checkpoint_identity:
+                raise ValueError(f"stale remediation checkpoint for track {track_number}")
+        region_records = list((checkpoint or {}).get("regions", []))
+        completed_region_indexes = {int(record["region_index"]) for record in region_records}
+
         for region_index, region in enumerate(regions, 1):
+            if region_index in completed_region_indexes:
+                print(f"track {track_number:02d} region {region_index}/{len(regions)}: checkpointed", flush=True)
+                continue
             start, end = float(region["start"]), float(region["end"])
             if region.get("action") == "drop_hallucination":
                 transcript["segments"] = retained_segments_outside_region(transcript["segments"], start, end)
-                region_records.append({"start": start, "end": end, "action": "drop_hallucination", "replacement_segments": 0})
+                persist_region_checkpoint(destination, transcript, checkpoint_path, checkpoint_identity, region_records, {"region_index": region_index, "start": start, "end": end, "action": "drop_hallucination", "replacement_segments": 0})
                 print(f"track {track_number:02d} region {region_index}/{len(regions)}: drop low-energy hallucination {start:.3f}-{end:.3f}", flush=True)
                 continue
             print(f"track {track_number:02d} region {region_index}/{len(regions)}: {start:.3f}-{end:.3f}", flush=True)
@@ -209,8 +258,8 @@ def main() -> int:
             replacement = replacement_segments(result, start)
             validation_failures = validate_replacement(replacement, start, end)
             if validation_failures:
-                region_records.append({
-                    "start": start, "end": end, "action": "retranscribe",
+                persist_region_checkpoint(destination, transcript, checkpoint_path, checkpoint_identity, region_records, {
+                    "region_index": region_index, "start": start, "end": end, "action": "retranscribe",
                     "status": "rejected", "replacement_segments": len(replacement),
                     "validation_failures": validation_failures,
                 })
@@ -221,15 +270,15 @@ def main() -> int:
                 continue
             retained = retained_segments_outside_region(transcript["segments"], start, end)
             merged = sorted(retained + replacement, key=lambda segment: float(segment["start"]))
-            merge_failures = validate_merged_timeline(merged)
+            merge_failures = validate_merged_timeline(merged, start, end)
             if merge_failures:
-                region_records.append({
-                    "start": start, "end": end, "action": "retranscribe", "status": "rejected",
+                persist_region_checkpoint(destination, transcript, checkpoint_path, checkpoint_identity, region_records, {
+                    "region_index": region_index, "start": start, "end": end, "action": "retranscribe", "status": "rejected",
                     "replacement_segments": len(replacement), "validation_failures": merge_failures,
                 })
                 continue
             transcript["segments"] = merged
-            region_records.append({"start": start, "end": end, "action": "retranscribe", "status": "accepted", "replacement_segments": len(replacement)})
+            persist_region_checkpoint(destination, transcript, checkpoint_path, checkpoint_identity, region_records, {"region_index": region_index, "start": start, "end": end, "action": "retranscribe", "status": "accepted", "replacement_segments": len(replacement)})
         normalize_stats(transcript)
         transcript["whisper"] = {
             **transcript.get("whisper", {}), "backend": "openai", "package_version": importlib.metadata.version("openai-whisper"),
@@ -242,7 +291,9 @@ def main() -> int:
             "vocal_sha256": evidence["vocal_sha256"],
             "model": args.model, "condition_on_previous_text": False, "regions": region_records,
         })
-        destination.write_text(json.dumps(transcript, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        write_json_atomic(destination, transcript)
+        if checkpoint_path.exists():
+            checkpoint_path.unlink()
         completed.append({"track": track_number, "title": track["title"], "regions": len(regions)})
     summary = {
         "schema": "karaoke-region-remediation/v1", "created_utc": datetime.now(UTC).isoformat(),

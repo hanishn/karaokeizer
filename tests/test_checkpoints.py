@@ -1,7 +1,6 @@
 import json
 
 import pytest
-
 from karaokeizer import instrumental_album_pipeline as pipeline
 
 

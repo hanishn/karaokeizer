@@ -51,7 +51,7 @@ def sonic_metrics(source: Path, vocal: Path, accompaniment: Path, separation_rev
             count = min(len(block) for block in blocks)
             if not count:
                 break
-            source_block, vocal_block, accompaniment_block = [block[:count] for block in blocks]
+            source_block, vocal_block, accompaniment_block = (block[:count] for block in blocks)
             common_channels = min(source_block.shape[1], vocal_block.shape[1], accompaniment_block.shape[1])
             source_block = source_block[:, :common_channels]
             vocal_block = vocal_block[:, :common_channels]
@@ -141,6 +141,31 @@ def vocal_alignment(vocal: Path, segments: list[dict], duration: float, *, allow
     active_covered = int(np.sum(active & covered))
     voiced_coverage = active_covered / max(1, active_count)
     lyric_silence = int(np.sum(covered & ~active)) / max(1, int(np.sum(covered)))
+    # Album-wide coverage percentages can hide a completely omitted phrase. Find
+    # sustained, clearly vocal-energy gaps as a separate build-blocking signal.
+    # Short holes are bridged because consonants and breaths can briefly dip below
+    # the stem's adaptive activity threshold.
+    strong_uncovered = active & ~covered & (rms >= threshold * 2.5)
+    uncovered_regions = []
+    indices = np.flatnonzero(strong_uncovered)
+    if indices.size:
+        start = previous = int(indices[0])
+        for raw_index in indices[1:]:
+            index = int(raw_index)
+            if index - previous <= 4:
+                previous = index
+                continue
+            if (previous - start + 1) * frame_seconds >= 0.6:
+                uncovered_regions.append({
+                    "start": round(start * frame_seconds, 3),
+                    "end": round((previous + 1) * frame_seconds, 3),
+                })
+            start = previous = index
+        if (previous - start + 1) * frame_seconds >= 0.6:
+            uncovered_regions.append({
+                "start": round(start * frame_seconds, 3),
+                "end": round((previous + 1) * frame_seconds, 3),
+            })
     failures = []
     if not segments and not allow_empty:
         failures.append("vocal_track_has_no_lyric_segments")
@@ -148,11 +173,14 @@ def vocal_alignment(vocal: Path, segments: list[dict], duration: float, *, allow
         failures.append("vocal_activity_poorly_covered_by_lyrics")
     if segments and lyric_silence > 0.65:
         failures.append("lyrics_frequently_cover_silence")
+    if segments and uncovered_regions:
+        failures.append("sustained_vocal_regions_have_no_lyrics")
     return {
         "frame_seconds": frame_seconds,
         "activity_threshold_dbfs": round(20 * math.log10(threshold), 3),
         "active_vocal_coverage": round(voiced_coverage, 4),
         "lyric_silence_fraction": round(lyric_silence, 4),
+        "uncovered_vocal_regions": uncovered_regions,
         "failures": failures,
         "pass": not failures,
     }
@@ -248,6 +276,20 @@ def classify_remediation_regions(vocal: Path, regions: list[dict]) -> list[dict]
     return classified
 
 
+def merge_remediation_regions(regions: list[dict]) -> list[dict]:
+    """Coalesce overlapping timing and missing-vocal repairs into bounded passes."""
+    merged: list[dict] = []
+    for region in sorted(regions, key=lambda item: float(item["start"])):
+        start, end = float(region["start"]), float(region["end"])
+        if merged and start <= float(merged[-1]["end"]) + 0.3:
+            merged[-1]["end"] = round(max(float(merged[-1]["end"]), end), 3)
+            if region["reason"] not in merged[-1]["reason"]:
+                merged[-1]["reason"] += "+" + region["reason"]
+        else:
+            merged.append({"start": round(start, 3), "end": round(end, 3), "reason": region["reason"]})
+    return merged
+
+
 def main() -> int:
     """Run album-scale sonic, transcript, pitch, and evidence-binding gates."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -313,7 +355,13 @@ def main() -> int:
         )
         pitch = pitch_metrics(karaoke_data, allow_empty=explicitly_instrumental)
         gates = {"sonic": sonic["pass"], "lyrics": lyrics["pass"], "alignment": alignment["pass"], "pitch": pitch["pass"]}
-        regions = classify_remediation_regions(vocal_path, remediation_regions(transcript, transcript_audit))
+        regions = remediation_regions(transcript, transcript_audit)
+        regions.extend({
+            "start": max(0.0, float(region["start"]) - 0.8),
+            "end": min(float(sonic["duration_seconds"]), float(region["end"]) + 0.8),
+            "reason": "uncovered_vocal_activity",
+        } for region in alignment.get("uncovered_vocal_regions", []))
+        regions = classify_remediation_regions(vocal_path, merge_remediation_regions(regions))
         rows.append({
             "track": track["number"], "title": track["title"], "gates": gates, "pass": all(gates.values()),
             "sonic": sonic, "lyrics": lyrics, "alignment": alignment, "pitch": pitch,

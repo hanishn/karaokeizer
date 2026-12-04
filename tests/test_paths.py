@@ -1,5 +1,4 @@
 import pytest
-
 from karaokeizer.paths import safe_component
 
 

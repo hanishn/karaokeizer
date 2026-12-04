@@ -5,7 +5,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from karaokeizer.prepare_ssli import CAPABILITY_FILE, CAPABILITY_SCHEMA, PINNED_SSLI_COMMIT, operator_error
 from karaokeizer.ssli_manifest import MANIFEST_NAME, build_manifest, sha256, validate_manifest
 

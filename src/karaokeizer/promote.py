@@ -114,6 +114,7 @@ def main() -> int:
     parser.add_argument("--canonical-dir", required=True, type=Path)
     parser.add_argument("--transcripts", required=True, type=Path)
     parser.add_argument("--album-ledger", required=True, type=Path)
+    parser.add_argument("--coverage-ledger", required=True, type=Path)
     parser.add_argument("--visual-ledger", required=True, type=Path)
     parser.add_argument("--consensus-ledger", required=True, type=Path)
     parser.add_argument("--lyric-review", required=True, type=Path)
@@ -126,6 +127,7 @@ def main() -> int:
     verification_path = candidate / "karaoke-verification.json"
     verification = load_passing(verification_path, "rendered candidate", "karaoke-overlay/v1")
     album = load_passing(args.album_ledger, "album", "karaoke-album-qa/v1")
+    coverage = load_passing(args.coverage_ledger, "coverage", "karaoke-album-qa/v1")
     visual = load_passing(args.visual_ledger, "visual", "karaoke-player-visual-audit/v1")
     consensus = load_passing(args.consensus_ledger, "consensus", "karaoke-transcript-consensus/v1")
     lyric_review = load_passing(args.lyric_review, "lyric review", "karaokeizer-lyric-review/v1")
@@ -143,6 +145,15 @@ def main() -> int:
         raise ValueError("album ledger track inventory is incomplete")
     if album.get("album_manifest_sha256") != verification.get("album_manifest_sha256"):
         raise ValueError("album ledger and rendered candidate use different manifests")
+    if coverage.get("album_manifest_sha256") != verification.get("album_manifest_sha256"):
+        raise ValueError("coverage ledger and rendered candidate use different manifests")
+    if len(coverage.get("tracks", [])) != expected_count:
+        raise ValueError("coverage ledger track inventory is incomplete")
+    if coverage.get("unresolved_regions", 0) or any(
+        row.get("remediation_regions") or row.get("unresolved_vocal_regions")
+        for row in coverage["tracks"]
+    ):
+        raise ValueError("coverage ledger contains unresolved vocal regions")
     if visual.get("track_count") != expected_count or visual.get("passing_tracks") != expected_count:
         raise ValueError("visual ledger track inventory is incomplete")
     expected_numbers = {int(row["track"]) for row in album["tracks"]}

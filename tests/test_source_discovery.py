@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-
 from karaokeizer.instrumental_album_pipeline import source_tracks
 
 

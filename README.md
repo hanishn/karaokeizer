@@ -1,5 +1,10 @@
 # Karaokeizer
 
+The lyric pipeline is audio-first: the isolated vocal stem is the sole source
+of truth, while ASR results are treated as fallible hypotheses. See
+[`docs/AUDIO_TRUTH_PROCESS.md`](docs/AUDIO_TRUTH_PROCESS.md) for the reusable,
+fail-closed album process and promotion criteria.
+
 Karaokeizer is a local, evidence-driven pipeline for turning legitimately acquired audio into:
 
 - a checkpointed instrumental album produced with Demucs;
@@ -40,6 +45,31 @@ the [operator guide](docs/operator-guide.md).
 - A CPU works; a supported GPU makes Demucs and Whisper substantially faster
 
 The project does not download music. You supply audio you are authorized to process.
+
+## Repeatable clean-room album run
+
+The checked-in PowerShell driver runs the audio-only lyric recovery loop without
+hand-edited transcripts or web lyrics. It records a hash-bound state file and
+can safely resume completed checkpoints:
+
+```powershell
+./scripts/cleanroom-album.ps1 `
+  -SourceAlbum "C:\path\to\purchased-album" `
+  -WorkDirectory "C:\path\to\fresh-work" `
+  -OutputDirectory "C:\path\to\fresh-output" `
+  -Artist "Artist name" `
+  -Album "Album title" `
+  -Python "$PWD\.venv\Scripts\python.exe"
+```
+
+If an interrupted run has the same source, output, and policy hashes, rerun the
+same command with `-Resume`. See
+[`docs/CLEANROOM_VERIFICATION.md`](docs/CLEANROOM_VERIFICATION.md) for the model
+policy, terminal cross-architecture adjudication, artifacts, and acceptance
+criteria.
+
+For full-source practice sessions with per-part mute, solo, and gain controls,
+see [the multistem trainer workflow](docs/MULTISTEM_TRAINER.md).
 
 ## Installation
 

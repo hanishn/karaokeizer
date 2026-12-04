@@ -43,7 +43,12 @@ class RangeRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", "no-store")
-        frame_ancestors = "'self'" if self.path.split("?", 1)[0].startswith("/karaoke/ssli/") else "'none'"
+        request_path = self.path.split("?", 1)[0].replace("\\", "/")
+        # The server may be rooted at an album or at a parent containing many
+        # albums. Permit framing only for the packaged SSLI subtree in either
+        # layout; every other document remains non-frameable.
+        is_packaged_ssli = "/karaoke/ssli/" in request_path
+        frame_ancestors = "'self'" if is_packaged_ssli else "'none'"
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
@@ -114,6 +119,13 @@ class RangeRequestHandler(SimpleHTTPRequestHandler):
             remaining -= len(chunk)
 
 
+class KaraokeHTTPServer(ThreadingHTTPServer):
+    """Loopback media server sized for simultaneous multistem range loads."""
+
+    request_queue_size = 64
+    daemon_threads = True
+
+
 def main() -> None:
     """Serve one player tree on loopback with range and security headers."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -126,7 +138,7 @@ def main() -> None:
     if not address.is_loopback:
         parser.error("Karaokeizer serves private media and only permits loopback bind addresses")
     handler = partial(RangeRequestHandler, directory=str(root))
-    server = ThreadingHTTPServer((args.bind, args.port), handler)
+    server = KaraokeHTTPServer((args.bind, args.port), handler)
     print(f"Serving {args.root.resolve()} at http://{args.bind}:{args.port}", flush=True)
     server.serve_forever()
 

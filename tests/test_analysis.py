@@ -1,5 +1,4 @@
 import pytest
-
 from karaokeizer.build_karaoke_overlay import analysis_cache_key, contour_to_note_events, validate_analysis_overrides
 
 
@@ -45,6 +44,25 @@ def test_sustained_pitch_change_creates_second_note_event():
 
     events = contour_to_note_events(contour, words)
     assert [event["midi"] for event in events] == [60, 62]
+
+
+def test_short_unpitched_word_gets_explicit_estimated_note():
+    contour = [{"time": 1.0, "midi": 64.2, "probability": 0.95}]
+    words = [{"word_index": 0, "text": "Yeah", "start": 2.0, "end": 2.3}]
+
+    events = contour_to_note_events(contour, words)
+
+    assert events == [{
+        "start": 2.0, "end": 2.3, "midi": 64, "note": "E4",
+        "pitch_confidence": 0.0, "lyric": "Yeah", "word_index": 0, "estimated": True,
+    }]
+
+
+def test_distant_unpitched_word_is_not_fabricated():
+    contour = [{"time": 1.0, "midi": 64.2, "probability": 0.95}]
+    words = [{"word_index": 0, "text": "ghost", "start": 20.0, "end": 20.3}]
+
+    assert contour_to_note_events(contour, words) == []
 
 
 def valid_review() -> dict:

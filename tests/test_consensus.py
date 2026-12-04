@@ -3,8 +3,50 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from karaokeizer.compare_karaoke_transcripts import main
+from karaokeizer.filter_karaoke_coverage_consensus import classify_regions
+
+
+def test_shared_asr_silence_cannot_clear_an_acoustically_detected_gap() -> None:
+    retained, unresolved, evidence = classify_regions(
+        [{"start": 141.5, "end": 144.6}], [[], []], minimum_support=2, padding=0.8,
+    )
+
+    assert retained == []
+    assert unresolved[0]["required_action"] == "targeted_transcription_or_reviewed_dismissal"
+    assert unresolved[0]["support"] == 0
+    assert evidence[0]["support"] == 0
+
+
+def test_candidate_supported_gap_is_routed_to_targeted_remediation() -> None:
+    retained, unresolved, _ = classify_regions(
+        [{"start": 156.0, "end": 158.3}],
+        [
+            [(156.1, 158.1, "Like there's a chance worth taking")],
+            [(156.2, 158.2, "Like there's a chance worth taking")],
+        ],
+        minimum_support=2,
+        padding=0.8,
+    )
+
+    assert unresolved == []
+    assert retained[0]["action"] == "retranscribe"
+
+
+def test_two_unrelated_hallucinations_do_not_count_as_confirmation() -> None:
+    retained, unresolved, evidence = classify_regions(
+        [{"start": 50.0, "end": 53.0}],
+        [
+            [(50.1, 52.9, "music forever tonight")],
+            [(50.2, 52.8, "thank you")],
+        ],
+        minimum_support=2,
+        padding=0.8,
+    )
+
+    assert retained == []
+    assert unresolved[0]["candidate_text_disagreement"] is True
+    assert evidence[0]["agreement"] is False
 
 
 def write_transcript(path: Path, words: list[str], identity: dict, remediation: bool = False) -> None:

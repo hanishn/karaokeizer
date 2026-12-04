@@ -1,0 +1,21 @@
+{
+  "schema": "karaoke-reviewed-phrase-assertions/v1",
+  "assertions": [
+    {
+      "file": "05 - Heroes.whisper.json",
+      "start": 141.5,
+      "end": 144.7,
+      "text": "red white and bruised",
+      "source": "user_listening_review",
+      "reason": "Confirmed omitted vocal phrase near 02:23."
+    },
+    {
+      "file": "05 - Heroes.whisper.json",
+      "start": 156.0,
+      "end": 158.3,
+      "text": "Like there's a chance worth taking",
+      "source": "user_listening_review_plus_lyric_reference",
+      "reason": "Confirmed omitted vocal phrase near 02:35."
+    }
+  ]
+}

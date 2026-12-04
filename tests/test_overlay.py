@@ -2,6 +2,7 @@ from karaokeizer.build_karaoke_overlay import (
     build_html,
     filter_lyric_segments,
     note_for_midi,
+    salvage_timed_segment,
     segment_timing_errors,
 )
 
@@ -34,6 +35,20 @@ def test_filter_never_renders_malformed_segments():
     accepted, status = filter_lyric_segments([valid, invalid], {"lyric_classification": {}})
     assert accepted == [valid]
     assert status == "needs_manual_review"
+
+
+def test_one_bad_word_does_not_hide_valid_neighbours():
+    segment = {
+        "start": 1.0,
+        "end": 3.0,
+        "text": "good broken lyric",
+        "words": [word("good", 1.1, 1.5), word("broken", 1.6, 1.6), word("lyric", 1.9, 2.5)],
+    }
+
+    salvaged = salvage_timed_segment(segment)
+
+    assert [item["text"] for item in salvaged["words"]] == ["good", "lyric"]
+    assert salvaged["timing_salvaged"] is True
 
 
 def test_explicit_instrumental_classification_suppresses_all_lyrics():

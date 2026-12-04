@@ -3,7 +3,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from karaokeizer import promote
 from karaokeizer.promote import main, promote_tree, sha256, write_receipt_or_rollback
 
@@ -60,6 +59,7 @@ def promotion_fixture(tmp_path: Path) -> dict[str, Path]:
     album = tmp_path / "album.json"
     visual = tmp_path / "visual.json"
     consensus = tmp_path / "consensus.json"
+    coverage = tmp_path / "coverage.json"
     review = tmp_path / "review.json"
     write_json(
         album,
@@ -87,6 +87,14 @@ def promotion_fixture(tmp_path: Path) -> dict[str, Path]:
             "schema": "karaoke-player-visual-audit/v1", "pass": True,
             "track_count": 1, "passing_tracks": 1, "player_sha256": sha256(player),
             "tracks": [{"track": 1, "pass": True}],
+        },
+    )
+    write_json(
+        coverage,
+        {
+            "schema": "karaoke-album-qa/v1", "pass": True,
+            "album_manifest_sha256": "manifest-hash", "unresolved_regions": 0,
+            "tracks": [{"track": 1, "remediation_regions": [], "unresolved_vocal_regions": []}],
         },
     )
     write_json(
@@ -118,6 +126,7 @@ def promotion_fixture(tmp_path: Path) -> dict[str, Path]:
         "album": album,
         "visual": visual,
         "consensus": consensus,
+        "coverage": coverage,
         "review": review,
         "analysis": analysis,
         "receipt": tmp_path / "receipt.json",
@@ -134,6 +143,7 @@ def invoke(monkeypatch: pytest.MonkeyPatch, fixture: dict[str, Path]) -> int:
         ("--canonical-dir", "canonical"),
         ("--transcripts", "transcripts"),
         ("--album-ledger", "album"),
+        ("--coverage-ledger", "coverage"),
         ("--visual-ledger", "visual"),
         ("--consensus-ledger", "consensus"),
         ("--lyric-review", "review"),
@@ -171,6 +181,19 @@ def test_promotion_rejects_failed_review(tmp_path: Path, monkeypatch: pytest.Mon
     )
 
     with pytest.raises(ValueError, match="lyric review report is not PASS"):
+        invoke(monkeypatch, fixture)
+    assert not fixture["canonical"].exists()
+
+
+def test_promotion_rejects_unresolved_vocal_coverage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    fixture = promotion_fixture(tmp_path)
+    coverage = json.loads(fixture["coverage"].read_text(encoding="utf-8"))
+    coverage["pass"] = False
+    coverage["unresolved_regions"] = 1
+    coverage["tracks"][0]["unresolved_vocal_regions"] = [{"start": 10, "end": 13}]
+    write_json(fixture["coverage"], coverage)
+
+    with pytest.raises(ValueError, match="coverage report is not PASS"):
         invoke(monkeypatch, fixture)
     assert not fixture["canonical"].exists()
 

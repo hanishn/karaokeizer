@@ -1,0 +1,16 @@
+{
+  "schema": "karaokeizer-ssli-drum-map/v1",
+  "id": "ssli-lab",
+  "name": "SSLI Percussion Lab",
+  "samples": {
+    "kick": {"engine": "DrumSyn", "category": "909", "preset": "909 Kick", "midi": 36, "held_ms": 140, "tail_ms": 900},
+    "snare": {"engine": "DrumSyn", "category": "909", "preset": "909 Snare", "midi": 38, "held_ms": 120, "tail_ms": 850},
+    "hi_hat_closed": {"engine": "DrumSyn", "category": "909", "preset": "909 Hihat Closed", "midi": 42, "held_ms": 70, "tail_ms": 350},
+    "hi_hat_open": {"engine": "DrumSyn", "category": "909", "preset": "909 Hihat Open", "midi": 46, "held_ms": 100, "tail_ms": 1100},
+    "crash": {"engine": "DrumSyn", "category": "909", "preset": "909 Cymbal", "midi": 49, "held_ms": 120, "tail_ms": 1700},
+    "ride": {"engine": "Modal", "category": "Bells", "preset": "Gamelan Gong", "midi": 72, "held_ms": 160, "tail_ms": 1600, "init_ms": 800},
+    "tom_high": {"engine": "Modal", "category": "Metallic", "preset": "Kalimba", "midi": 72, "held_ms": 120, "tail_ms": 950, "init_ms": 800},
+    "tom_mid": {"engine": "Modal", "category": "Wood", "preset": "Log Drum", "midi": 64, "held_ms": 130, "tail_ms": 1000, "init_ms": 800},
+    "tom_low": {"engine": "Modal", "category": "Membrane", "preset": "Concert Tom", "midi": 52, "held_ms": 150, "tail_ms": 1200, "init_ms": 800}
+  }
+}
