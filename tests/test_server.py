@@ -11,6 +11,7 @@ from karaokeizer.serve_karaoke import KaraokeHTTPServer, RangeRequestHandler
 @pytest.fixture
 def local_server(tmp_path):
     (tmp_path / "media.bin").write_bytes(b"0123456789")
+    (tmp_path / "Karaoke Validation.html").write_text("launcher", encoding="utf-8")
     ssli = tmp_path / "karaoke" / "ssli"
     ssli.mkdir(parents=True)
     (ssli / "index.html").write_text("SSLI", encoding="utf-8")
@@ -37,13 +38,21 @@ def test_server_supports_ranges_and_security_headers(local_server):
         assert response.status == 206
         assert response.read() == b"2345"
         assert response.headers["X-Content-Type-Options"] == "nosniff"
-        assert "connect-src 'none'" in response.headers["Content-Security-Policy"]
+        assert "connect-src 'self'" in response.headers["Content-Security-Policy"]
+        assert f"media-src 'self' http://127.0.0.1:{local_server.server_port} http://localhost:{local_server.server_port}" in response.headers["Content-Security-Policy"]
         assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
 
 
 def test_server_allows_only_packaged_ssli_to_be_same_origin_framed(local_server):
     with request(local_server, "/karaoke/ssli/index.html?exhibitHost=1") as response:
         assert "frame-ancestors 'self'" in response.headers["Content-Security-Policy"]
+
+
+def test_server_allows_launcher_to_probe_same_origin_players(local_server):
+    with request(local_server, "/Karaoke%20Validation.html") as response:
+        policy = response.headers["Content-Security-Policy"]
+        assert "connect-src 'self'" in policy
+        assert "frame-ancestors 'none'" in policy
 
 
 def test_server_allows_packaged_ssli_under_album_subdirectory(local_server, tmp_path):

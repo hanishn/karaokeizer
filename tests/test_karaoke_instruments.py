@@ -3,7 +3,11 @@ import json
 import wave
 from pathlib import Path
 
-from karaokeizer.karaoke_instruments import MARKER, integrate_instrument_workspaces
+from karaokeizer.karaoke_instruments import (
+    MARKER,
+    integrate_album_instrument_workspaces,
+    integrate_instrument_workspaces,
+)
 
 
 def _wav(path: Path) -> str:
@@ -71,11 +75,35 @@ def test_instruments_are_injected_into_primary_karaoke_structure(tmp_path: Path)
     assert 'id="drums-stage"' in text
     assert 'id="mix-stage"' in text
     assert "instrumentSetWorkspace" in text
+    assert "function instrumentReleaseMedia" in text
+    assert "media.removeAttribute('src');media.load()" in text
+    assert "preload:'none'" in text
     assert "More instruments" in text and "Bass" in text
     assert "multitrack/media/01/bass.flac" in text
+    assert "instrumentFallbackOriginal" in text
+    assert "function instrumentPlaybackItems" in text
+    assert "Math.abs(drift)>.18" in text
+    assert "selected mix unavailable" in text
+    assert "audio.muted=instrumentAudioMode!=='original'&&!instrumentFallbackOriginal" in text
+    assert "audio.addEventListener('waiting'" in text
+    assert "instrumentSeekTimer=setTimeout" in text
+    assert "instrumentMediaIndex++%2" in text
+    assert "source.hostname=location.hostname==='localhost'?'127.0.0.1':'localhost'" in text
 
     # Re-running upgrades the generated integration instead of duplicating it.
     integrate_instrument_workspaces(player, manifest, 1, sequence, parts, [kit / "kit.json"])
     upgraded = player.read_text(encoding="utf-8")
     assert upgraded.count('id="workspace-nav"') == 1
     assert upgraded.count('id="drums-stage"') == 1
+
+    # The album integration carries a per-track drum map; it does not silently
+    # collapse the album to one arbitrarily selected demonstration track.
+    integrate_album_instrument_workspaces(
+        player,
+        manifest,
+        {1: (sequence, parts), 2: (sequence, parts)},
+        [kit / "kit.json"],
+    )
+    album_text = player.read_text(encoding="utf-8")
+    assert '"drums":{"1":' in album_text
+    assert ',"2":' in album_text

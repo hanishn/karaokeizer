@@ -12,11 +12,17 @@ from .audio_truth import sha256
 ESCALATION_STATUSES = {"disputed_transcription", "untranscribed_vocal_activity"}
 
 
-def build_escalation(source_queue: dict, adjudication: dict, model: str) -> dict:
+def build_escalation(
+    source_queue: dict,
+    adjudication: dict,
+    model: str,
+    *,
+    all_regions: bool = False,
+) -> dict:
     selected_regions = {
         (int(region["track"]), int(region["region_index"]))
         for region in adjudication.get("regions", [])
-        if region.get("status") in ESCALATION_STATUSES
+        if all_regions or region.get("status") in ESCALATION_STATUSES
     }
     jobs = []
     seen = set()
@@ -31,7 +37,11 @@ def build_escalation(source_queue: dict, adjudication: dict, model: str) -> dict
     return {
         "schema": "karaoke-audio-truth-queue/v1",
         "created_utc": datetime.now(UTC).isoformat(),
-        "purpose": "high-tier-dispute-escalation",
+        "purpose": (
+            "terminal-cross-architecture-coverage"
+            if all_regions
+            else "high-tier-dispute-escalation"
+        ),
         "policy": {
             "condition_on_previous_text": False,
             "word_timestamps": True,
@@ -52,6 +62,14 @@ def main() -> int:
     parser.add_argument("--queue", required=True, type=Path)
     parser.add_argument("--adjudication", required=True, type=Path)
     parser.add_argument("--model", default="large-v3")
+    parser.add_argument(
+        "--all-regions",
+        action="store_true",
+        help=(
+            "Queue every adjudicated region. Required by the terminal CTC lane, "
+            "whose closure rule requires independent evidence for every region."
+        ),
+    )
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     source_queue = json.loads(args.queue.read_text(encoding="utf-8"))
@@ -62,7 +80,12 @@ def main() -> int:
         parser.error("unexpected adjudication schema")
     if adjudication.get("queue_sha256") != sha256(args.queue):
         parser.error("adjudication is stale for the supplied source queue")
-    queue = build_escalation(source_queue, adjudication, args.model)
+    queue = build_escalation(
+        source_queue,
+        adjudication,
+        args.model,
+        all_regions=args.all_regions,
+    )
     queue["source_queue"] = str(args.queue.resolve())
     queue["source_queue_sha256"] = sha256(args.queue)
     queue["source_adjudication"] = str(args.adjudication.resolve())

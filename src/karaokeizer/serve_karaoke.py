@@ -9,6 +9,7 @@ import re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
 
 class RangeRequestHandler(SimpleHTTPRequestHandler):
@@ -49,10 +50,16 @@ class RangeRequestHandler(SimpleHTTPRequestHandler):
         # layout; every other document remains non-frameable.
         is_packaged_ssli = "/karaoke/ssli/" in request_path
         frame_ancestors = "'self'" if is_packaged_ssli else "'none'"
+        is_validation_launcher = unquote(request_path).casefold().endswith(
+            "/karaoke validation.html"
+        )
+        connect_sources = "'self'"
+        port = self.server.server_port
+        media_sources = f"'self' http://127.0.0.1:{port} http://localhost:{port}"
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data:; media-src 'self'; frame-src 'self'; connect-src 'none'; object-src 'none'; "
+            f"img-src 'self' data:; media-src {media_sources}; frame-src 'self'; connect-src {connect_sources}; object-src 'none'; "
             f"base-uri 'none'; frame-ancestors {frame_ancestors}; form-action 'none'",
         )
         super().end_headers()

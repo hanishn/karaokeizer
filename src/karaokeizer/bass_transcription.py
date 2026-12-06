@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -196,12 +197,14 @@ def transcribe_album(manifest_path: Path, output_dir: Path) -> list[dict]:
     output_dir.mkdir(parents=True, exist_ok=True)
     summaries = []
     for track in manifest["tracks"]:
+        track_started = time.perf_counter()
         stem = next((item for item in track["stems"] if item["name"] == "bass"), None)
         if stem is None:
             raise ValueError(f"track {track['number']} has no bass stem")
         document = transcribe_bass(manifest_path.parent / stem["file"])
         document["track_number"] = track["number"]
         document["track_title"] = track["title"]
+        document["processing_seconds"] = round(time.perf_counter() - track_started, 3)
         output = output_dir / f"{track['number']:02d}-bass.json"
         output.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
         summaries.append({"track": track["number"], "title": track["title"], **document["summary"]})

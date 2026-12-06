@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Karaoke Validation Library</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #090b10;
+      color: #f7f8fb;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: radial-gradient(circle at top, #1b2030 0, #090b10 48rem); }
+    main { width: min(76rem, 100%); margin: 0 auto; padding: clamp(2rem, 6vw, 5rem) 1.25rem; }
+    h1 { margin: 0; font-size: clamp(2rem, 5vw, 4.5rem); letter-spacing: -0.05em; }
+    .intro { max-width: 48rem; margin: 1rem 0 2.5rem; color: #b8bfce; font-size: 1.05rem; line-height: 1.6; }
+    .albums { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+    .album {
+      display: flex; min-height: 12rem; flex-direction: column; justify-content: space-between;
+      padding: 1.25rem; border: 1px solid #2b3140; border-radius: 1rem;
+      color: inherit; background: rgba(18, 22, 32, .88); text-decoration: none;
+      transition: transform .16s ease, border-color .16s ease, background .16s ease;
+    }
+    .album:hover, .album:focus-visible { transform: translateY(-2px); border-color: #7c9cff; background: #171d2b; outline: none; }
+    .album[data-ready="false"] { cursor: not-allowed; opacity: .48; pointer-events: none; }
+    .artist { color: #9da7bb; font-size: .9rem; text-transform: uppercase; letter-spacing: .09em; }
+    h2 { margin: .35rem 0 1.5rem; font-size: 1.55rem; line-height: 1.15; }
+    .status { display: flex; align-items: center; gap: .55rem; color: #c5ccda; font-size: .9rem; }
+    .dot { width: .65rem; height: .65rem; border-radius: 50%; background: #f0b35a; box-shadow: 0 0 0 .25rem rgba(240,179,90,.12); }
+    .album[data-ready="true"] .dot { background: #66d49b; box-shadow: 0 0 0 .25rem rgba(102,212,155,.12); }
+    footer { margin-top: 2rem; color: #7f889b; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Karaoke Validation Library</h1>
+    <p class="intro">Choose an album here, then choose the track inside its full Karaokeizer interface. These are the actual multitrack validation players—not a substitute player.</p>
+    <section class="albums" aria-label="Albums">
+      <a class="album" data-probe href="/The%20Midnight%20-%20Heroes%20-%20Instrumental/Heroes%20-%20Karaoke.html">
+        <div><span class="artist">The Midnight</span><h2>Heroes</h2></div>
+        <span class="status"><span class="dot"></span><span>Checking full player…</span></span>
+      </a>
+      <a class="album" data-receipt="/FM-84%20-%20Atlas%20-%20Instrumental%20-%20Cleanroom/full-interface-verification.json" href="/FM-84%20-%20Atlas%20-%20Instrumental%20-%20Cleanroom/Atlas%20-%20Karaoke.html" data-ready="false" aria-disabled="true">
+        <div><span class="artist">FM-84</span><h2>Atlas</h2></div>
+        <span class="status"><span class="dot"></span><span>Full established interface not yet built</span></span>
+      </a>
+      <a class="album" data-receipt="/Ollie%20Wride%20-%20Thanks%20in%20Advance%20-%20Instrumental%20-%20Cleanroom/full-interface-verification.json" href="/Ollie%20Wride%20-%20Thanks%20in%20Advance%20-%20Instrumental%20-%20Cleanroom/Thanks%20in%20Advance%20-%20Karaoke.html" data-ready="false" aria-disabled="true">
+        <div><span class="artist">Ollie Wride</span><h2>Thanks in Advance</h2></div>
+        <span class="status"><span class="dot"></span><span>Full established interface not yet built</span></span>
+      </a>
+      <a class="album" data-receipt="/The%20Midnight%20-%20Days%20of%20Thunder%20-%20Instrumental%20-%20Cleanroom%20V2/full-interface-verification.json" href="/The%20Midnight%20-%20Days%20of%20Thunder%20-%20Instrumental%20-%20Cleanroom%20V2/Days%20of%20Thunder%20-%20Karaoke.html" data-ready="false" aria-disabled="true">
+        <div><span class="artist">The Midnight</span><h2>Days of Thunder</h2></div>
+        <span class="status"><span class="dot"></span><span>Full established interface not yet built</span></span>
+      </a>
+      <a class="album" data-receipt="/Timecop1983%20-%20Night%20Drive%20-%20Instrumental%20-%20Cleanroom/full-interface-verification.json" href="/Timecop1983%20-%20Night%20Drive%20-%20Instrumental%20-%20Cleanroom/Night%20Drive%20-%20Karaoke.html" data-ready="false" aria-disabled="true">
+        <div><span class="artist">Timecop1983</span><h2>Night Drive</h2></div>
+        <span class="status"><span class="dot"></span><span>Conversion and full interface pending</span></span>
+      </a>
+    </section>
+    <footer>Served by the established Karaokeizer loopback server at 127.0.0.1:8003.</footer>
+  </main>
+  <script>
+    for (const album of document.querySelectorAll('[data-probe]')) {
+      const label = album.querySelector('.status span:last-child');
+      fetch(album.href, { method: 'HEAD', cache: 'no-store' })
+        .then((response) => {
+          const ready = response.ok;
+          album.dataset.ready = String(ready);
+          label.textContent = ready ? 'Open full karaoke player' : 'Not ready yet';
+          if (!ready) album.setAttribute('aria-disabled', 'true');
+        })
+        .catch(() => {
+          album.dataset.ready = 'false';
+          album.setAttribute('aria-disabled', 'true');
+          label.textContent = 'Not ready yet';
+        });
+    }
+    for (const album of document.querySelectorAll('[data-receipt]')) {
+      const label = album.querySelector('.status span:last-child');
+      fetch(album.dataset.receipt, { cache: 'no-store' })
+        .then((response) => response.ok ? response.json() : Promise.reject(new Error('missing receipt')))
+        .then((receipt) => {
+          const audit = receipt.audit || {};
+          const complete = receipt.pass === true
+            && receipt.instrument_schema === 'karaokeizer-instrument-workspaces/v1'
+            && audit.pass === true
+            && audit.track_count > 0
+            && audit.multistem_track_count === audit.track_count
+            && audit.bass_track_count === audit.track_count
+            && audit.drum_track_count === audit.track_count;
+          if (!complete) {
+            throw new Error('incomplete full interface');
+          }
+          return fetch(album.href, { method: 'HEAD', cache: 'no-store' });
+        })
+        .then((response) => {
+          if (!response.ok) throw new Error('missing player');
+          album.dataset.ready = 'true';
+          album.removeAttribute('aria-disabled');
+          label.textContent = 'Open full karaoke player';
+        })
+        .catch(() => {
+          album.dataset.ready = 'false';
+          album.setAttribute('aria-disabled', 'true');
+        });
+    }
+  </script>
+</body>
+</html>

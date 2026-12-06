@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import importlib.metadata
 import json
 import tempfile
@@ -70,6 +71,39 @@ def normalize_result(job: dict, result: dict, queue_hash: str, package_version: 
     }
 
 
+def build_rebound_checkpoint(
+    checkpoint: dict,
+    job: dict,
+    queue_hash: str,
+    checkpoint_hash: str,
+) -> dict:
+    """Rebind unchanged per-job evidence after a metadata-only queue rebuild."""
+
+    if checkpoint.get("schema") != "karaoke-audio-truth-window-result/v1":
+        raise ValueError("unexpected checkpoint schema")
+    if checkpoint.get("status") != "completed":
+        raise ValueError("checkpoint is not completed")
+    if checkpoint.get("job") != job:
+        raise ValueError("checkpoint job does not match current queue job")
+    if checkpoint.get("decode_identity", {}).get("model") != job.get("model"):
+        raise ValueError("checkpoint decoder does not match current queue job")
+    previous_queue_hash = checkpoint.get("queue_sha256")
+    if not isinstance(previous_queue_hash, str) or not previous_queue_hash:
+        raise ValueError("checkpoint has no prior queue binding")
+
+    rebound = copy.deepcopy(checkpoint)
+    rebound["queue_sha256"] = queue_hash
+    rebound.setdefault("queue_rebindings", []).append({
+        "schema": "karaoke-audio-truth-queue-rebinding/v1",
+        "rebound_utc": datetime.now(UTC).isoformat(),
+        "reason": "exact job identity and vocal SHA-256 match after queue regeneration",
+        "previous_queue_sha256": previous_queue_hash,
+        "current_queue_sha256": queue_hash,
+        "previous_checkpoint_sha256": checkpoint_hash,
+    })
+    return rebound
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--queue", required=True, type=Path)
@@ -77,6 +111,11 @@ def main() -> int:
     parser.add_argument("--tracks", default="", help="Optional comma-separated track numbers")
     parser.add_argument("--limit", type=int, default=0, help="Optional maximum pending jobs for this run")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--rebind-matching-checkpoints",
+        action="store_true",
+        help="Archive and rebind an exact matching job when only its queue file hash changed",
+    )
     args = parser.parse_args()
     queue = json.loads(args.queue.read_text(encoding="utf-8"))
     if queue.get("schema") != "karaoke-audio-truth-queue/v1":
@@ -104,15 +143,36 @@ def main() -> int:
         audio_cache: dict[str, object] = {}
         for index, job in enumerate(model_jobs, 1):
             destination = args.output_dir / "jobs" / f"{job['id']}.json"
-            if destination.exists():
-                checkpoint = json.loads(destination.read_text(encoding="utf-8"))
-                if checkpoint.get("queue_sha256") != queue_hash or checkpoint.get("job") != job:
-                    raise ValueError(f"stale or mismatched checkpoint: {destination}")
-                print(f"{job['id']}: checkpointed", flush=True)
-                continue
             vocal_path = Path(job["vocal_path"])
             if sha256(vocal_path) != job["vocal_sha256"]:
                 raise ValueError(f"vocal hash mismatch for {job['id']}")
+            if destination.exists():
+                checkpoint = json.loads(destination.read_text(encoding="utf-8"))
+                if checkpoint.get("job") != job:
+                    raise ValueError(f"stale or mismatched checkpoint: {destination}")
+                if checkpoint.get("queue_sha256") != queue_hash:
+                    if not args.rebind_matching_checkpoints:
+                        raise ValueError(f"stale or mismatched checkpoint: {destination}")
+                    previous_hash = sha256(destination)
+                    previous_queue_hash = str(checkpoint.get("queue_sha256") or "unbound")
+                    archive = (
+                        args.output_dir
+                        / "rebound-checkpoints"
+                        / f"{job['id']}.{previous_queue_hash[:16]}.json"
+                    )
+                    if archive.exists() and sha256(archive) != previous_hash:
+                        raise ValueError(f"checkpoint archive collision: {archive}")
+                    if not archive.exists():
+                        archive.parent.mkdir(parents=True, exist_ok=True)
+                        archive.write_bytes(destination.read_bytes())
+                    checkpoint = build_rebound_checkpoint(
+                        checkpoint, job, queue_hash, previous_hash,
+                    )
+                    write_json_atomic(destination, checkpoint)
+                    print(f"{job['id']}: checkpoint rebound to current queue", flush=True)
+                else:
+                    print(f"{job['id']}: checkpointed", flush=True)
+                continue
             cache_key = str(vocal_path)
             if cache_key not in audio_cache:
                 audio_cache[cache_key] = whisper.load_audio(cache_key)

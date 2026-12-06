@@ -12,6 +12,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -109,6 +110,7 @@ def main() -> int:
     for track in source_tracks(config):
         if selected and track["number"] not in selected:
             continue
+        track_started = time.perf_counter()
         paths = separate_track(track["source"], work, args.model, args.device)
         probes = validate_stems(paths, track["source"], args.ffprobe)
         rows = []
@@ -118,7 +120,13 @@ def main() -> int:
             encode_stem(paths[name], target, args.ffmpeg)
             label, role = ROLES[name]
             rows.append({"name": name, "label": label, "trainer_role": role, "file": target.relative_to(output).as_posix(), "sha256": sha256(target), "audio": probes[name]})
-        manifest_tracks.append({"number": track["number"], "title": track["title"], "source_sha256": sha256(track["source"]), "stems": rows})
+        manifest_tracks.append({
+            "number": track["number"],
+            "title": track["title"],
+            "source_sha256": sha256(track["source"]),
+            "processing_seconds": round(time.perf_counter() - track_started, 3),
+            "stems": rows,
+        })
     output.mkdir(parents=True, exist_ok=True)
     manifest = {"schema": "karaokeizer-multistem/v1", "created_utc": datetime.now(UTC).isoformat(), "model": args.model, "tracks": manifest_tracks}
     (output / "multistem-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

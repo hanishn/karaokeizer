@@ -79,3 +79,26 @@ def test_hum_uses_ssli_formant_scheduling_not_local_oscillators(tmp_path):
     assert "render();scheduleGuide();if(!audio.paused" not in player
     assert "guideTimers" not in player
     assert "setTimeout(()=>" not in player
+    assert "audio.src=t.audio;audio.load();" in player
+
+
+def test_lyric_timing_bias_controls_phrase_word_and_note_activation(tmp_path):
+    album = {"config": {"album": "Album", "artist": "Artist"}}
+    track = {
+        "title": "Song", "audio": "media/song.flac",
+        "segments": [{"start": 1.0, "end": 2.0, "text": "hello", "words": [word("hello", 1.0, 2.0)]}],
+        "words": [word("hello", 1.0, 2.0)],
+        "note_events": [{"start": 1.0, "end": 2.0, "note": "C4", "midi": 60, "word_index": 0}],
+        "detected_key": {"status": "confident", "label": "C major", "display": "C major", "confidence": 1.0,
+                         "runner_up": {}, "tonic": "C", "mode": "major"},
+        "rhythm": {"meter": {"numerator": 4, "denominator": 4}, "measures": [], "beats": []},
+        "pitch_range": {"min_midi": 36, "max_midi": 84}, "status": "accepted",
+    }
+
+    player = build_html(tmp_path, album, [track]).read_text(encoding="utf-8")
+    assert 'id="lyric-bias" type="range" min="-2000" max="2000"' in player
+    assert "lyricTime=time-lyricBias" in player
+    assert "activeNoteAt(t,lyricTime)" in player
+    assert "lyricTimeline(t,lyricTime)" in player
+    assert "lyricTime>=w.start&&lyricTime<effectiveEnd(w)" in player
+    assert "next.start-lyricTime" in player

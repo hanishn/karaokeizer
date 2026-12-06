@@ -1,0 +1,16 @@
+{
+  "schema": "karaokeizer-full-interface-policy/v1",
+  "multistem_model": "htdemucs_6s",
+  "required_stems": ["vocals", "drums", "bass", "guitar", "piano", "other"],
+  "bass_scope": "all_tracks",
+  "drum_scope": "all_tracks",
+  "drum_part_names": ["kick", "snare", "hihat", "toms", "cymbals", "residual"],
+  "drum_kit_presets": ["707", "808", "909", "neutral"],
+  "drumscript_version": "0.4.0",
+  "drumsep_version": "1.0.0",
+  "required_workspaces": ["karaoke", "drums", "bass", "mix"],
+  "interface_renderer_revision": "15",
+  "candidate_directory": "full-interface-candidate-v1",
+  "receipt_schema": "karaokeizer-full-interface-verification/v1",
+  "timing_schema": "karaokeizer-full-interface-timings/v1"
+}

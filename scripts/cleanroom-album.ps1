@@ -6,15 +6,22 @@ param(
     [Parameter(Mandatory = $true)][string]$Album,
     [Parameter(Mandatory = $true)][string]$Python,
     [string]$Policy = '',
+    [string]$FullInterfacePolicy = '',
+    [Parameter(Mandatory = $true)][string]$SsliRoot,
+    [Parameter(Mandatory = $true)][string]$DrumPython,
+    [Parameter(Mandatory = $true)][string]$Drumscript,
+    [ValidateSet('auto', 'cpu', 'cuda')][string]$FullInterfaceDevice = 'auto',
     [switch]$Resume
 )
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Policy = if ($Policy) { $Policy } else { Join-Path $projectRoot 'config\cleanroom-policy.json' }
+$FullInterfacePolicy = if ($FullInterfacePolicy) { $FullInterfacePolicy } else { Join-Path $projectRoot 'config\full-interface-policy.json' }
 $env:PYTHONPATH = Join-Path $projectRoot 'src'
 $sourceRoot = (Resolve-Path -LiteralPath $SourceAlbum).Path
 $policyPath = (Resolve-Path -LiteralPath $Policy).Path
+$fullInterfacePolicyPath = (Resolve-Path -LiteralPath $FullInterfacePolicy).Path
 $rules = Get-Content -LiteralPath $policyPath -Raw | ConvertFrom-Json
 
 if ($rules.schema -ne 'karaokeizer-cleanroom-policy/v1') {
@@ -22,6 +29,15 @@ if ($rules.schema -ne 'karaokeizer-cleanroom-policy/v1') {
 }
 if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
     throw "Python executable not found: $Python"
+}
+if (-not (Test-Path -LiteralPath $DrumPython -PathType Leaf)) {
+    throw "Drum Python executable not found: $DrumPython"
+}
+if (-not (Test-Path -LiteralPath $Drumscript -PathType Leaf)) {
+    throw "DrumScript executable not found: $Drumscript"
+}
+if (-not (Test-Path -LiteralPath $SsliRoot -PathType Container)) {
+    throw "Super Synth Lab root not found: $SsliRoot"
 }
 foreach ($target in @($WorkDirectory, $OutputDirectory)) {
     if (Test-Path -LiteralPath $target) {
@@ -36,6 +52,17 @@ foreach ($target in @($WorkDirectory, $OutputDirectory)) {
 $workRoot = (Resolve-Path -LiteralPath $WorkDirectory).Path
 $outputRoot = (Resolve-Path -LiteralPath $OutputDirectory).Path
 $statePath = Join-Path $workRoot 'cleanroom-state.json'
+$coverCandidates = @(
+    Get-ChildItem -LiteralPath $sourceRoot -File |
+        Where-Object {
+            $_.BaseName -ieq 'cover' -and
+            $_.Extension.ToLowerInvariant() -in @('.jpg', '.jpeg', '.png', '.webp')
+        }
+)
+if ($coverCandidates.Count -ne 1) {
+    throw "Expected exactly one cover image named cover.jpg/jpeg/png/webp; found $($coverCandidates.Count)."
+}
+$coverFile = $coverCandidates[0].Name
 
 function Write-JsonAtomic([string]$Path, [object]$Value) {
     $temporary = "$Path.tmp"
@@ -52,6 +79,21 @@ function Invoke-Python([string[]]$Arguments, [int[]]$AllowedExitCodes = @(0)) {
     }
 }
 
+function Invoke-PythonArtifact(
+    [string]$Path,
+    [string[]]$Arguments,
+    [int[]]$AllowedExitCodes = @(0)
+) {
+    # Evidence artifacts become immutable resume inputs as soon as they are
+    # materialized. Rebuilding timestamped ledgers or queues changes their
+    # hashes and invalidates otherwise valid downstream job checkpoints.
+    if ($Resume -and (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        Write-Host ("= verified materialized artifact exists: $Path")
+        return
+    }
+    Invoke-Python $Arguments $AllowedExitCodes
+}
+
 $albumConfigPath = Join-Path $workRoot 'album-config.json'
 $albumConfig = [ordered]@{
     artist = $Artist
@@ -61,7 +103,7 @@ $albumConfig = [ordered]@{
     work_dir = (Join-Path $workRoot 'stems')
     source_glob = [string]$rules.source_glob
     track_regex = [string]$rules.track_regex
-    cover = 'cover.jpg'
+    cover = $coverFile
     demucs_model = [string]$rules.demucs_model
     album_suffix = ' (Instrumental)'
     year = ''
@@ -69,6 +111,7 @@ $albumConfig = [ordered]@{
 }
 Write-JsonAtomic $albumConfigPath $albumConfig
 
+$resumeFullInterfaceOnly = $false
 $state = if ($Resume -and (Test-Path -LiteralPath $statePath)) {
     $saved = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
     if ($saved.schema -ne 'karaokeizer-cleanroom-run/v1' -or
@@ -77,9 +120,13 @@ $state = if ($Resume -and (Test-Path -LiteralPath $statePath)) {
         $saved.policy_sha256 -ne (Get-FileHash -LiteralPath $policyPath -Algorithm SHA256).Hash.ToLowerInvariant()) {
         throw 'Clean-room resume identity does not match source, output, or policy.'
     }
-    $saved.status = 'running'
-    $saved.stage = 'album_pipeline'
-    if ($saved.PSObject.Properties['blocker']) { $saved.blocker = $null }
+    if ($saved.status -in @('audio_truth_passed', 'full_interface_building', 'blocked_full_interface', 'full_interface_ready_for_validation')) {
+        $resumeFullInterfaceOnly = $true
+    } else {
+        $saved.status = 'running'
+        $saved.stage = 'album_pipeline'
+        if ($saved.PSObject.Properties['blocker']) { $saved.blocker = $null }
+    }
     $saved
 } else {
     [ordered]@{
@@ -99,6 +146,22 @@ $state = if ($Resume -and (Test-Path -LiteralPath $statePath)) {
 }
 Write-JsonAtomic $statePath $state
 
+if (-not $resumeFullInterfaceOnly) {
+$timingMonitorScript = Join-Path $projectRoot 'tools\monitor_cleanroom_timings.py'
+$monitorRunning = $false
+if ($state.PSObject.Properties['timing_monitor_pid'] -and $state.timing_monitor_pid) {
+    $monitorRunning = $null -ne (Get-Process -Id ([int]$state.timing_monitor_pid) -ErrorAction SilentlyContinue)
+}
+if (-not $monitorRunning) {
+    $timingMonitor = Start-Process -FilePath $Python -ArgumentList @(
+        ('"' + $timingMonitorScript + '"'),
+        '--work', ('"' + $workRoot + '"'),
+        '--output', ('"' + $outputRoot + '"'),
+        '--interval', '2'
+    ) -WindowStyle Hidden -PassThru
+    $state | Add-Member -NotePropertyName timing_monitor_pid -NotePropertyValue $timingMonitor.Id -Force
+    Write-JsonAtomic $statePath $state
+}
 Invoke-Python @(
     '-m', 'karaokeizer.instrumental_album_pipeline', 'all',
     '--config', $albumConfigPath,
@@ -157,6 +220,22 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
     $coverage = Join-Path $cycleRoot 'coverage.json'
     $completedCandidate = Join-Path $cycleRoot 'candidate-next'
     $completedAudit = Join-Path $cycleRoot 'transcript-audit.json'
+    $completedTerminalCoverage = Join-Path $cycleRoot 'terminal-coverage.json'
+    if ($Resume -and (Test-Path -LiteralPath $completedTerminalCoverage)) {
+        $terminalDocument = Get-Content -LiteralPath $completedTerminalCoverage -Raw | ConvertFrom-Json
+        $state | Add-Member -NotePropertyName terminal_coverage -NotePropertyValue $completedTerminalCoverage -Force
+        if ($terminalDocument.pass) {
+            $state.status = 'audio_truth_passed'
+            $state.stage = "cycle-$cycle-terminal-complete"
+            $state.blocker = $null
+        } else {
+            $state.status = 'blocked_terminal_audio_truth'
+            $state.stage = "cycle-$cycle-terminal"
+            $state.blocker = 'Cross-architecture terminal audio-truth ledger remains unresolved.'
+        }
+        Write-JsonAtomic $statePath $state
+        break
+    }
     if ($Resume -and (Test-Path -LiteralPath $completedCandidate) -and
         (Test-Path -LiteralPath $completedAudit)) {
         $auditDocument = Get-Content -LiteralPath $completedAudit -Raw | ConvertFrom-Json
@@ -170,14 +249,19 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
     }
     $state.stage = "cycle-$cycle-coverage"
     Write-JsonAtomic $statePath $state
-    Invoke-Python @(
-        '-m', 'karaokeizer.build_karaoke_coverage_ledger',
-        '--album-manifest', $manifest,
-        '--stem-root', $stemRoot,
-        '--transcripts', $currentTranscripts,
-        '--padding', [string]$rules.coverage_padding_seconds,
-        '--output', $coverage
-    )
+    # Coverage ledgers are immutable checkpoint inputs. Regenerating one on
+    # resume changes its created_utc value and therefore its content hash,
+    # needlessly invalidating every downstream ASR checkpoint.
+    if (-not ($Resume -and (Test-Path -LiteralPath $coverage))) {
+        Invoke-Python @(
+            '-m', 'karaokeizer.build_karaoke_coverage_ledger',
+            '--album-manifest', $manifest,
+            '--stem-root', $stemRoot,
+            '--transcripts', $currentTranscripts,
+            '--padding', [string]$rules.coverage_padding_seconds,
+            '--output', $coverage
+        )
+    }
     $coverageDocument = Get-Content -LiteralPath $coverage -Raw | ConvertFrom-Json
     $regionCount = @($coverageDocument.tracks | ForEach-Object { $_.remediation_regions }).Count
     if ($coverageDocument.pass) {
@@ -240,12 +324,12 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
     foreach ($candidate in $candidateDirectories) {
         $truthArguments += @('--candidate-dir', $candidate)
     }
-    Invoke-Python $truthArguments @(0, 1)
+    Invoke-PythonArtifact -Path $truth -Arguments $truthArguments -AllowedExitCodes @(0, 1)
 
     $queue = Join-Path $cycleRoot 'targeted-queue.json'
     $results = Join-Path $cycleRoot 'targeted-results'
     $models = (@($rules.candidate_models) -join ',')
-    Invoke-Python @(
+    Invoke-PythonArtifact -Path $queue -Arguments @(
         '-m', 'karaokeizer.build_audio_truth_queue',
         '--audio-truth-ledger', $truth,
         '--album-manifest', $manifest,
@@ -257,21 +341,22 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
         '-m', 'karaokeizer.run_audio_truth_queue',
         '--queue', $queue,
         '--output-dir', $results,
-        '--resume'
+        '--resume',
+        '--rebind-matching-checkpoints'
     )
 
     $adjudication = Join-Path $cycleRoot 'adjudication.json'
-    Invoke-Python @(
+    Invoke-PythonArtifact -Path $adjudication -Arguments @(
         '-m', 'karaokeizer.adjudicate_audio_truth_queue',
         '--queue', $queue,
         '--results-dir', $results,
         '--audio-truth-ledger', $truth,
         '--output', $adjudication
-    ) @(0, 1)
+    ) -AllowedExitCodes @(0, 1)
 
     $escalationQueue = Join-Path $cycleRoot 'escalation-queue.json'
     $escalationResults = Join-Path $cycleRoot 'escalation-results'
-    Invoke-Python @(
+    Invoke-PythonArtifact -Path $escalationQueue -Arguments @(
         '-m', 'karaokeizer.build_audio_truth_escalation',
         '--queue', $queue,
         '--adjudication', $adjudication,
@@ -282,11 +367,12 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
         '-m', 'karaokeizer.run_audio_truth_queue',
         '--queue', $escalationQueue,
         '--output-dir', $escalationResults,
-        '--resume'
+        '--resume',
+        '--rebind-matching-checkpoints'
     )
 
     $reconciled = Join-Path $cycleRoot 'reconciled.json'
-    Invoke-Python @(
+    Invoke-PythonArtifact -Path $reconciled -Arguments @(
         '-m', 'karaokeizer.reconcile_audio_truth_models',
         '--adjudication', $adjudication,
         '--queue', $escalationQueue,
@@ -296,7 +382,7 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
     )
 
     $proposalsFirst = Join-Path $cycleRoot 'proposals-first.json'
-    Invoke-Python @(
+    Invoke-PythonArtifact -Path $proposalsFirst -Arguments @(
         '-m', 'karaokeizer.build_audio_truth_remediation',
         '--adjudication', $reconciled,
         '--results-dir', $results,
@@ -306,7 +392,7 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
     )
     $reviewQueue = Join-Path $cycleRoot 'proposal-review-queue.json'
     $reviewResults = Join-Path $cycleRoot 'proposal-review-results'
-    Invoke-Python @(
+    Invoke-PythonArtifact -Path $reviewQueue -Arguments @(
         '-m', 'karaokeizer.build_proposal_review_escalation',
         '--queue', $queue,
         '--proposals', $proposalsFirst,
@@ -319,14 +405,15 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
             '-m', 'karaokeizer.run_audio_truth_queue',
             '--queue', $reviewQueue,
             '--output-dir', $reviewResults,
-            '--resume'
+            '--resume',
+            '--rebind-matching-checkpoints'
         )
     } else {
         New-Item -ItemType Directory -Path (Join-Path $reviewResults 'jobs') -Force | Out-Null
     }
 
     $proposals = Join-Path $cycleRoot 'proposals-final.json'
-    Invoke-Python @(
+    Invoke-PythonArtifact -Path $proposals -Arguments @(
         '-m', 'karaokeizer.build_audio_truth_remediation',
         '--adjudication', $reconciled,
         '--results-dir', $results,
@@ -341,11 +428,12 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
         # persistent acoustic activity without inventing lyric text.
         $ctcQueue = Join-Path $cycleRoot 'ctc-escalation-queue.json'
         $ctcResults = Join-Path $cycleRoot 'ctc-escalation-results'
-        Invoke-Python @(
+        Invoke-PythonArtifact -Path $ctcQueue -Arguments @(
             '-m', 'karaokeizer.build_audio_truth_escalation',
             '--queue', $queue,
             '--adjudication', $adjudication,
             '--model', [string]$rules.terminal_ctc_model,
+            '--all-regions',
             '--output', $ctcQueue
         )
         Invoke-Python @(
@@ -356,7 +444,7 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
         )
         $ctcReviewQueue = Join-Path $cycleRoot 'proposal-review-ctc-queue.json'
         $ctcReviewResults = Join-Path $cycleRoot 'proposal-review-ctc-results'
-        Invoke-Python @(
+        Invoke-PythonArtifact -Path $ctcReviewQueue -Arguments @(
             '-m', 'karaokeizer.build_proposal_review_escalation',
             '--queue', $queue,
             '--proposals', $proposals,
@@ -386,7 +474,10 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
         if (@($ctcReviewDocument.jobs).Count -gt 0) {
             $terminalArguments += @('--ctc-results-dir', $ctcReviewResults)
         }
-        Invoke-Python $terminalArguments
+        # A failing terminal ledger is a valid, materialized clean-room outcome.
+        # Allow its fail-closed exit code so the state machine can record the
+        # blocker below instead of leaving the run incorrectly marked running.
+        Invoke-Python $terminalArguments @(0, 1)
         $terminalDocument = Get-Content -LiteralPath $terminalCoverage -Raw | ConvertFrom-Json
         if (-not $terminalDocument.pass) {
             $state.status = 'blocked_terminal_audio_truth'
@@ -397,7 +488,7 @@ for ($cycle = 1; $cycle -le [int]$rules.maximum_cycles; $cycle++) {
         }
         $state.status = 'audio_truth_passed'
         $state.stage = "cycle-$cycle-terminal-complete"
-        $state.terminal_coverage = $terminalCoverage
+        $state | Add-Member -NotePropertyName terminal_coverage -NotePropertyValue $terminalCoverage -Force
         Write-JsonAtomic $statePath $state
         break
     }
@@ -436,5 +527,23 @@ if ($state.status -eq 'running') {
     throw $state.blocker
 }
 
-$state.final_transcripts = $currentTranscripts
+$state | Add-Member -NotePropertyName final_transcripts -NotePropertyValue $currentTranscripts -Force
 Write-JsonAtomic $statePath $state
+}
+
+if ($state.status -in @('audio_truth_passed', 'full_interface_building', 'blocked_full_interface', 'full_interface_ready_for_validation')) {
+    Invoke-Python @(
+        '-m', 'karaokeizer.finish_cleanroom_interface',
+        '--state', $statePath,
+        '--album-config', $albumConfigPath,
+        '--policy', $fullInterfacePolicyPath,
+        '--ssli-root', $SsliRoot,
+        '--drum-python', $DrumPython,
+        '--drumscript', $Drumscript,
+        '--device', $FullInterfaceDevice
+    )
+    $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    if ($state.status -ne 'full_interface_ready_for_validation') {
+        throw "Full-interface stage did not reach ready-for-validation: $($state.status)"
+    }
+}
