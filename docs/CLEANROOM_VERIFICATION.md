@@ -10,9 +10,27 @@ karaokeizer-serve --root "<path-to-album-output-parent>" --port 8003
 
 Open `http://127.0.0.1:8003/Karaoke%20Validation.html`. The launcher only
 selects an album; each link opens that album's real `<Album> - Karaoke.html`
-player, whose existing interface owns track selection, multitrack playback,
-lyrics, pitch, and timing. Do not introduce a parallel player or media server.
+player in big-screen Party mode. The Operator control reveals the established
+Karaoke, Drums, Bass, and Mix workspaces for track selection, multitrack
+playback, timing, and setup. Party mode is a presentation layer over the same
+canonical player and master clock, not a parallel player or media server.
 Albums without a rendered full player remain unavailable for validation.
+
+Party mode is policy-bound and must provide:
+
+- a no-scroll viewport at 1280x720, 1920x1080, and 3840x2160;
+- bounded current and next lyric chunks with active-word highlighting;
+- explicit Start, Pause/Resume, Restart, Stop, Back 10 Seconds, Operator, and
+  Fullscreen controls plus guarded keyboard equivalents;
+- staged track selection that cannot interrupt an active singer;
+- a visible count-in and deliberate end-of-song handoff with no automatic
+  album-order playback; and
+- local recovery of track, position, lyric timing, pending track, and mode,
+  without autoplay after refresh.
+
+The server owns the launcher from the checked-in
+`src/karaokeizer/karaoke_validation_index.html` template. A stale copied file
+under the served album parent cannot override it.
 
 `audio_truth_passed` is an intermediate evidence checkpoint, **not** a ready
 album. After it passes, the policy-bound full-interface stage renders the base

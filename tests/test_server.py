@@ -53,6 +53,7 @@ def test_server_allows_launcher_to_probe_same_origin_players(local_server):
         policy = response.headers["Content-Security-Policy"]
         assert "connect-src 'self'" in policy
         assert "frame-ancestors 'none'" in policy
+        assert b"Karaoke Party Library" in response.read()
 
 
 def test_server_allows_packaged_ssli_under_album_subdirectory(local_server, tmp_path):

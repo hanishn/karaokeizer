@@ -102,3 +102,32 @@ def test_lyric_timing_bias_controls_phrase_word_and_note_activation(tmp_path):
     assert "lyricTimeline(t,lyricTime)" in player
     assert "lyricTime>=w.start&&lyricTime<effectiveEnd(w)" in player
     assert "next.start-lyricTime" in player
+    assert "notationWindow(t,lyricTime)" in player
+    assert "drawStaff(t,lyricTime" in player
+
+
+def test_party_mode_extends_the_canonical_player_without_unsafe_auto_advance(tmp_path):
+    album = {"config": {"album": "Album", "artist": "Artist"}}
+    track = {
+        "title": "Song", "audio": "media/song.flac",
+        "segments": [{"start": 1.0, "end": 2.0, "text": "hello", "words": [word("hello", 1.0, 2.0)]}],
+        "words": [word("hello", 1.0, 2.0)],
+        "note_events": [{"start": 1.0, "end": 2.0, "note": "C4", "midi": 60, "word_index": 0}],
+        "detected_key": {"status": "confident", "label": "C major", "display": "C major", "confidence": 1.0,
+                         "runner_up": {}, "tonic": "C", "mode": "major"},
+        "rhythm": {"meter": {"numerator": 4, "denominator": 4}, "measures": [], "beats": []},
+        "pitch_range": {"min_midi": 36, "max_midi": 84}, "status": "accepted",
+    }
+
+    player = build_html(tmp_path, album, [track]).read_text(encoding="utf-8")
+
+    assert 'id="party-display"' in player
+    assert 'id="operator-shell"' in player
+    assert 'id="party-current"' in player and 'id="party-next"' in player
+    assert "font-size:clamp(3.5rem,6.8vw,8rem)" in player
+    assert "function stageTrack" in player
+    assert "function partyStart" in player
+    assert "partySessionKey" in player and "localStorage.setItem" in player
+    assert "b.onclick=()=>stageTrack(i)" in player
+    assert "if(current+1<tracks.length)load(current+1)" not in player
+    assert "new URLSearchParams(location.search).get('mode')==='party'" in player

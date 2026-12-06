@@ -447,3 +447,119 @@ def test_first_mix_change_from_original_keeps_audio_running():
         assert all(stem["time"] > 1 for stem in audible_stems), state
         assert not errors, errors
         browser.close()
+
+
+def test_seek_during_mix_preparation_cannot_wedge_the_fallback():
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, args=["--autoplay-policy=no-user-gesture-required"])
+        page = browser.new_page()
+        page.goto(os.environ["KARAOKEIZER_KARAOKE_URL"], wait_until="domcontentloaded", timeout=60_000)
+        page.locator("#list button").first.evaluate("button => button.click()")
+        _wait_for(page, "() => audio.readyState >= 3", timeout=60_000)
+        page.evaluate(
+            """() => {
+                audio.currentTime=Math.min(30,Math.max(1,audio.duration*.2));
+                audio.play();
+                instrumentActivateAudio('mix');
+                audio.currentTime=Math.min(audio.duration-1,audio.currentTime+12);
+            }"""
+        )
+        recovered = _wait_for(
+            page,
+            "() => !audio.seeking && !instrumentPreparing && "
+            "((instrumentAudioMode === 'mix' && !instrumentFallbackOriginal) || "
+            "document.querySelector('#active-audio-mix').textContent.includes('unavailable'))",
+            timeout=60_000,
+        )
+        assert recovered
+        assert not page.evaluate("instrumentPreparing")
+        browser.close()
+
+
+def test_staged_track_selection_cannot_replace_a_paused_performance():
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, args=["--autoplay-policy=no-user-gesture-required"])
+        page = browser.new_page()
+        page.add_init_script("localStorage.clear()")
+        page.goto(os.environ["KARAOKEIZER_KARAOKE_URL"], wait_until="domcontentloaded", timeout=60_000)
+        if page.locator("#list button").count() < 2:
+            pytest.skip("album has fewer than two tracks")
+        page.locator("#list button").first.evaluate("button => button.click()")
+        _wait_for(page, "() => audio.readyState >= 3", timeout=60_000)
+        page.evaluate("() => { audio.currentTime=Math.min(20,Math.max(1,audio.duration*.1)); audio.play(); }")
+        _wait_for(page, "() => !audio.paused && audio.currentTime > .5", timeout=30_000)
+        page.locator("#list button").nth(1).evaluate("button => button.click()")
+        page.evaluate("audio.pause()")
+        before = page.evaluate("() => ({current,pendingTrack,time:audio.currentTime,src:audio.currentSrc})")
+        page.evaluate("partyTogglePlayback()")
+        _wait_for(page, "() => !audio.paused", timeout=30_000)
+        after = page.evaluate("() => ({current,pendingTrack,time:audio.currentTime,src:audio.currentSrc})")
+        assert before["current"] == after["current"] == 0, (before, after)
+        assert before["pendingTrack"] == after["pendingTrack"] == 1, (before, after)
+        assert before["src"] == after["src"], (before, after)
+        assert after["time"] >= before["time"], (before, after)
+        browser.close()
+
+
+@pytest.mark.parametrize("viewport", [(1280, 720), (1920, 1080), (3840, 2160)])
+def test_party_mode_is_a_no_scroll_ten_foot_lyric_surface(viewport):
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": viewport[0], "height": viewport[1]})
+        page.add_init_script("localStorage.clear()")
+        separator = "&" if "?" in os.environ["KARAOKEIZER_KARAOKE_URL"] else "?"
+        page.goto(
+            os.environ["KARAOKEIZER_KARAOKE_URL"] + separator + "mode=party",
+            wait_until="domcontentloaded",
+            timeout=60_000,
+        )
+        target = page.evaluate(
+            """() => {
+                const trackIndex=tracks.findIndex(track=>track.segments.length>1);
+                if(trackIndex<0)return null;
+                return {trackIndex,time:tracks[trackIndex].segments[0].start+.1};
+            }"""
+        )
+        if target is None:
+            pytest.skip("album has no lyric-bearing track")
+        page.evaluate(
+            """target => {
+                load(target.trackIndex,false);
+                audio.currentTime=target.time;
+                render();
+            }""",
+            target,
+        )
+        metrics = page.evaluate(
+            """() => {
+                const current=document.querySelector('#party-current');
+                const next=document.querySelector('#party-next');
+                const currentBox=current.getBoundingClientRect();
+                const nextBox=next.getBoundingClientRect();
+                return {
+                    party:document.body.classList.contains('party-mode'),
+                    scrollWidth:document.documentElement.scrollWidth,
+                    scrollHeight:document.documentElement.scrollHeight,
+                    innerWidth,innerHeight,
+                    font:parseFloat(getComputedStyle(current).fontSize),
+                    currentText:current.innerText.trim(),
+                    nextText:next.innerText.trim(),
+                    currentBox:{left:currentBox.left,right:currentBox.right,top:currentBox.top,bottom:currentBox.bottom},
+                    nextBox:{left:nextBox.left,right:nextBox.right,top:nextBox.top,bottom:nextBox.bottom},
+                    operatorVisible:document.querySelector('#operator-shell').getBoundingClientRect().width>0
+                };
+            }"""
+        )
+        assert metrics["party"] and not metrics["operatorVisible"], metrics
+        assert metrics["scrollWidth"] <= metrics["innerWidth"], metrics
+        assert metrics["scrollHeight"] <= metrics["innerHeight"], metrics
+        assert metrics["font"] >= (48 if viewport[1] <= 720 else 56), metrics
+        assert metrics["currentText"] and metrics["nextText"], metrics
+        for box_name in ("currentBox", "nextBox"):
+            box = metrics[box_name]
+            assert box["left"] >= 0 and box["right"] <= metrics["innerWidth"], metrics
+            assert box["top"] >= 0 and box["bottom"] <= metrics["innerHeight"], metrics
+        browser.close()

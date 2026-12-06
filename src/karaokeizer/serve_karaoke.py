@@ -65,11 +65,18 @@ class RangeRequestHandler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def send_head(self):
-        path = Path(self.translate_path(self.path)).resolve()
         root = Path(self.directory).resolve()
-        if not path.is_relative_to(root):
-            self.send_error(403, "Path escapes server root")
-            return None
+        request_path = unquote(self.path.split("?", 1)[0]).replace("\\", "/")
+        if request_path.casefold() == "/karaoke validation.html":
+            # The launcher is application UI, not album output. Serving the
+            # checked-in template prevents deployed copies from drifting away
+            # from the canonical player contract.
+            path = Path(__file__).with_name("karaoke_validation_index.html").resolve(strict=True)
+        else:
+            path = Path(self.translate_path(self.path)).resolve()
+            if not path.is_relative_to(root):
+                self.send_error(403, "Path escapes server root")
+                return None
         if path.is_dir():
             return self.list_directory(str(path))
         try:

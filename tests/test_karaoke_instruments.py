@@ -87,6 +87,8 @@ def test_instruments_are_injected_into_primary_karaoke_structure(tmp_path: Path)
     assert "audio.muted=instrumentAudioMode!=='original'&&!instrumentFallbackOriginal" in text
     assert "audio.addEventListener('waiting'" in text
     assert "instrumentSeekTimer=setTimeout" in text
+    assert "if(instrumentAudioMode!=='original')instrumentBeginFallback('Audio: Original accompaniment · seeking')" in text
+    assert "instrumentAudioMode!=='original'&&!instrumentFallbackOriginal)instrumentBeginFallback('Audio: Original accompaniment · seeking')" not in text
     assert "instrumentMediaIndex++%2" in text
     assert "source.hostname=location.hostname==='localhost'?'127.0.0.1':'localhost'" in text
 

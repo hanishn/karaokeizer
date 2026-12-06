@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Karaoke Validation Library</title>
+  <title>Karaoke Party Library</title>
   <style>
     :root {
       color-scheme: dark;
@@ -35,28 +35,28 @@
 </head>
 <body>
   <main>
-    <h1>Karaoke Validation Library</h1>
-    <p class="intro">Choose an album here, then choose the track inside its full Karaokeizer interface. These are the actual multitrack validation players—not a substitute player.</p>
+    <h1>Karaoke Party Library</h1>
+    <p class="intro">Choose an album to open its real multitrack Karaokeizer player in big-screen Party mode. Use the Operator button for tracks, mixer, drums, bass, timing, and setup.</p>
     <section class="albums" aria-label="Albums">
-      <a class="album" data-probe href="/The%20Midnight%20-%20Heroes%20-%20Instrumental/Heroes%20-%20Karaoke.html">
+      <a class="album" data-probe href="/The%20Midnight%20-%20Heroes%20-%20Instrumental/Heroes%20-%20Karaoke.html?mode=party">
         <div><span class="artist">The Midnight</span><h2>Heroes</h2></div>
         <span class="status"><span class="dot"></span><span>Checking full player…</span></span>
       </a>
-      <a class="album" data-receipt="/FM-84%20-%20Atlas%20-%20Instrumental%20-%20Cleanroom/full-interface-verification.json" href="/FM-84%20-%20Atlas%20-%20Instrumental%20-%20Cleanroom/Atlas%20-%20Karaoke.html" data-ready="false" aria-disabled="true">
+      <a class="album" data-receipt="/FM-84%20-%20Atlas%20-%20Instrumental%20-%20Cleanroom/full-interface-verification.json" href="/FM-84%20-%20Atlas%20-%20Instrumental%20-%20Cleanroom/Atlas%20-%20Karaoke.html?mode=party" data-ready="false" aria-disabled="true">
         <div><span class="artist">FM-84</span><h2>Atlas</h2></div>
-        <span class="status"><span class="dot"></span><span>Full established interface not yet built</span></span>
+        <span class="status"><span class="dot"></span><span>Checking full player…</span></span>
       </a>
-      <a class="album" data-receipt="/Ollie%20Wride%20-%20Thanks%20in%20Advance%20-%20Instrumental%20-%20Cleanroom/full-interface-verification.json" href="/Ollie%20Wride%20-%20Thanks%20in%20Advance%20-%20Instrumental%20-%20Cleanroom/Thanks%20in%20Advance%20-%20Karaoke.html" data-ready="false" aria-disabled="true">
+      <a class="album" data-receipt="/Ollie%20Wride%20-%20Thanks%20in%20Advance%20-%20Instrumental%20-%20Cleanroom/full-interface-verification.json" href="/Ollie%20Wride%20-%20Thanks%20in%20Advance%20-%20Instrumental%20-%20Cleanroom/Thanks%20in%20Advance%20-%20Karaoke.html?mode=party" data-ready="false" aria-disabled="true">
         <div><span class="artist">Ollie Wride</span><h2>Thanks in Advance</h2></div>
-        <span class="status"><span class="dot"></span><span>Full established interface not yet built</span></span>
+        <span class="status"><span class="dot"></span><span>Checking full player…</span></span>
       </a>
-      <a class="album" data-receipt="/The%20Midnight%20-%20Days%20of%20Thunder%20-%20Instrumental%20-%20Cleanroom%20V2/full-interface-verification.json" href="/The%20Midnight%20-%20Days%20of%20Thunder%20-%20Instrumental%20-%20Cleanroom%20V2/Days%20of%20Thunder%20-%20Karaoke.html" data-ready="false" aria-disabled="true">
+      <a class="album" data-receipt="/The%20Midnight%20-%20Days%20of%20Thunder%20-%20Instrumental%20-%20Cleanroom%20V2/full-interface-verification.json" href="/The%20Midnight%20-%20Days%20of%20Thunder%20-%20Instrumental%20-%20Cleanroom%20V2/Days%20of%20Thunder%20-%20Karaoke.html?mode=party" data-ready="false" aria-disabled="true">
         <div><span class="artist">The Midnight</span><h2>Days of Thunder</h2></div>
-        <span class="status"><span class="dot"></span><span>Full established interface not yet built</span></span>
+        <span class="status"><span class="dot"></span><span>Checking full player…</span></span>
       </a>
-      <a class="album" data-receipt="/Timecop1983%20-%20Night%20Drive%20-%20Instrumental%20-%20Cleanroom/full-interface-verification.json" href="/Timecop1983%20-%20Night%20Drive%20-%20Instrumental%20-%20Cleanroom/Night%20Drive%20-%20Karaoke.html" data-ready="false" aria-disabled="true">
+      <a class="album" data-receipt="/Timecop1983%20-%20Night%20Drive%20-%20Instrumental%20-%20Cleanroom/full-interface-verification.json" href="/Timecop1983%20-%20Night%20Drive%20-%20Instrumental%20-%20Cleanroom/Night%20Drive%20-%20Karaoke.html?mode=party" data-ready="false" aria-disabled="true">
         <div><span class="artist">Timecop1983</span><h2>Night Drive</h2></div>
-        <span class="status"><span class="dot"></span><span>Conversion and full interface pending</span></span>
+        <span class="status"><span class="dot"></span><span>Checking full player…</span></span>
       </a>
     </section>
     <footer>Served by the established Karaokeizer loopback server at 127.0.0.1:8003.</footer>
@@ -68,7 +68,7 @@
         .then((response) => {
           const ready = response.ok;
           album.dataset.ready = String(ready);
-          label.textContent = ready ? 'Open full karaoke player' : 'Not ready yet';
+          label.textContent = ready ? 'Open Party mode' : 'Not ready yet';
           if (!ready) album.setAttribute('aria-disabled', 'true');
         })
         .catch(() => {
@@ -99,7 +99,7 @@
           if (!response.ok) throw new Error('missing player');
           album.dataset.ready = 'true';
           album.removeAttribute('aria-disabled');
-          label.textContent = 'Open full karaoke player';
+          label.textContent = 'Open Party mode';
         })
         .catch(() => {
           album.dataset.ready = 'false';

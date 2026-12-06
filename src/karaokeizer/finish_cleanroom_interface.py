@@ -67,6 +67,8 @@ def validate_policy(policy: dict) -> None:
     required = {"karaoke", "drums", "bass", "mix"}
     if set(policy.get("required_workspaces", [])) != required:
         raise ValueError("full interface must require Karaoke, Drums, Bass, and Mix")
+    if set(policy.get("required_interface_modes", [])) != {"operator", "party"}:
+        raise ValueError("full interface must require Operator and Party modes")
 
 
 def _complete_multistem(path: Path, track_numbers: list[int], required_stems: set[str]) -> bool:
@@ -132,6 +134,10 @@ def audit_full_interface(
     for workspace in policy["required_workspaces"]:
         if f'data-workspace="{workspace}"' not in source:
             failures.append(f"player is missing the {workspace} workspace control")
+    required_mode_markers = {"operator": 'id="operator-shell"', "party": 'id="party-display"'}
+    for mode in policy["required_interface_modes"]:
+        if required_mode_markers[mode] not in source:
+            failures.append(f"player is missing the {mode} interface mode")
     if source.count(MARKER) < 2:
         failures.append("player does not contain the established instrument workspace schema")
     return {

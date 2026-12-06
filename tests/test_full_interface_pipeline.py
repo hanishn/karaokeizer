@@ -65,6 +65,7 @@ def test_audit_fails_when_even_one_album_track_lacks_full_evidence(tmp_path: Pat
     player.write_text(
         "<style>/* karaokeizer-instrument-workspaces/v1 */</style>"
         + "".join(f'<button data-workspace="{name}"></button>' for name in policy["required_workspaces"])
+        + '<div id="operator-shell"></div><section id="party-display"></section>'
         + '<script data-schema="karaokeizer-instrument-workspaces/v1"></script>',
         encoding="utf-8",
     )
