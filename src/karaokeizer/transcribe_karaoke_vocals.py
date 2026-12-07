@@ -24,11 +24,27 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def resolve_track_audio(track: dict, stem_root: Path, source_audio_root: Path | None) -> tuple[Path, str, str]:
+    role = "original_mix" if source_audio_root is not None else "isolated_vocal_stem"
+    root = source_audio_root if source_audio_root is not None else stem_root
+    field = "source_file" if source_audio_root is not None else "vocal_stem"
+    manifest_value = str(track[field])
+    audio = (root / manifest_value).resolve(strict=True)
+    if not audio.is_relative_to(root):
+        raise ValueError(f"{field} escapes its trusted root: {manifest_value}")
+    return audio, role, manifest_value
+
+
 def main() -> int:
     """Transcribe manifest-bound stems into an immutable candidate directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--album-manifest", required=True, type=Path)
     parser.add_argument("--stem-root", required=True, type=Path)
+    parser.add_argument(
+        "--source-audio-root",
+        type=Path,
+        help="Transcribe manifest-bound original mixes instead of separated vocals (failover only)",
+    )
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--model", default="large-v3")
     parser.add_argument("--model-revision", help="Required immutable Hugging Face revision for faster-whisper")
@@ -58,6 +74,7 @@ def main() -> int:
     album = json.loads(args.album_manifest.read_text(encoding="utf-8"))
     config = album["config"]
     stem_root = args.stem_root.resolve(strict=True)
+    source_audio_root = args.source_audio_root.resolve(strict=True) if args.source_audio_root else None
     output = args.output_dir
     output.mkdir(parents=True, exist_ok=True)
     tracks = [track for track in album["tracks"] if track["number"] >= args.start_track]
@@ -93,6 +110,7 @@ def main() -> int:
         "condition_on_previous_text": args.condition_on_previous_text,
         "vad_filter": args.vad_filter if args.backend == "faster-whisper" else None,
         "initial_prompt_sha256": hashlib.sha256(args.initial_prompt.encode("utf-8")).hexdigest(),
+        "audio_source_role": "original_mix" if source_audio_root is not None else "isolated_vocal_stem",
     }
     if args.backend == "faster-whisper":
         from faster_whisper import WhisperModel
@@ -105,9 +123,7 @@ def main() -> int:
     index = []
 
     for position, track in enumerate(tracks, 1):
-        vocal = (stem_root / track["vocal_stem"]).resolve(strict=True)
-        if not vocal.is_relative_to(stem_root):
-            raise ValueError(f"vocal stem escapes --stem-root: {track['vocal_stem']}")
+        vocal, audio_source_role, audio_source = resolve_track_audio(track, stem_root, source_audio_root)
         vocal_hash = sha256(vocal)
         safe_title = safe_component(track["title"], field=f"track {track['number']} title")
         destination = output / f"{track['number']:02d} - {safe_title}.whisper.json"
@@ -187,6 +203,9 @@ def main() -> int:
             "album": config["album"],
             "vocal_stem": track["vocal_stem"],
             "vocal_sha256": vocal_hash,
+            "audio_source": audio_source,
+            "audio_source_role": audio_source_role,
+            "audio_source_sha256": vocal_hash,
             "decode_identity": decode_identity,
             "whisper": {
                 "backend": args.backend,

@@ -1,5 +1,10 @@
 import pytest
-from karaokeizer.build_karaoke_overlay import analysis_cache_key, contour_to_note_events, validate_analysis_overrides
+from karaokeizer.build_karaoke_overlay import (
+    analysis_cache_key,
+    contour_to_note_events,
+    transcript_provenance_matches,
+    validate_analysis_overrides,
+)
 
 
 def test_analysis_cache_key_changes_with_every_material_input():
@@ -8,6 +13,28 @@ def test_analysis_cache_key_changes_with_every_material_input():
     assert first != analysis_cache_key({**track, "vocal_sha256": "v2"}, "t1")
     assert first != analysis_cache_key({**track, "accompaniment_sha256": "a2"}, "t1")
     assert first != analysis_cache_key(track, "t2")
+
+
+def test_original_mix_asr_requires_source_hash_and_stem_bound_ctc():
+    track = {
+        "number": 1,
+        "source_file": "01 Song.wav",
+        "source_sha256": "mix-hash",
+        "vocal_sha256": "stem-hash",
+    }
+    transcript = {
+        "track": 1,
+        "vocal_sha256": "mix-hash",
+        "audio_source": "01 Song.wav",
+        "audio_source_role": "original_mix",
+        "audio_source_sha256": "mix-hash",
+        "timing_alignment": {"vocal_sha256": "stem-hash"},
+    }
+    assert transcript_provenance_matches(track, transcript) is True
+    assert transcript_provenance_matches(track, {
+        **transcript,
+        "timing_alignment": {"vocal_sha256": "mix-hash"},
+    }) is False
 
 
 def test_same_pitch_contour_is_split_at_word_boundaries():

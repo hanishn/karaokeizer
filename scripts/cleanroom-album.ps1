@@ -7,6 +7,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Python,
     [string]$Policy = '',
     [string]$FullInterfacePolicy = '',
+    [string]$OfficialLyricsManifest = '',
+    [ValidateSet('auto', 'lrclib')][string]$LyricsProvider = 'auto',
     [Parameter(Mandatory = $true)][string]$SsliRoot,
     [Parameter(Mandatory = $true)][string]$DrumPython,
     [Parameter(Mandatory = $true)][string]$Drumscript,
@@ -120,7 +122,12 @@ $state = if ($Resume -and (Test-Path -LiteralPath $statePath)) {
         $saved.policy_sha256 -ne (Get-FileHash -LiteralPath $policyPath -Algorithm SHA256).Hash.ToLowerInvariant()) {
         throw 'Clean-room resume identity does not match source, output, or policy.'
     }
-    if ($saved.status -in @('audio_truth_passed', 'full_interface_building', 'blocked_full_interface', 'full_interface_ready_for_validation')) {
+    if ($saved.status -eq 'blocked_lyric_preparation') {
+        $saved.status = 'audio_truth_passed'
+        $saved.stage = 'lyric_preparation'
+        $saved.blocker = $null
+        $resumeFullInterfaceOnly = $true
+    } elseif ($saved.status -in @('audio_truth_passed', 'full_interface_building', 'blocked_full_interface', 'full_interface_ready_for_validation')) {
         $resumeFullInterfaceOnly = $true
     } else {
         $saved.status = 'running'
@@ -529,6 +536,25 @@ if ($state.status -eq 'running') {
 
 $state | Add-Member -NotePropertyName final_transcripts -NotePropertyValue $currentTranscripts -Force
 Write-JsonAtomic $statePath $state
+}
+
+$state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+if ($state.status -eq 'audio_truth_passed' -and -not $state.lyric_preparation) {
+    $lyricArguments = @(
+        '-m', 'karaokeizer.prepare_cleanroom_lyrics',
+        '--state', $statePath,
+        '--revision', 'v1',
+        '--lyrics-provider', $LyricsProvider,
+        '--activate'
+    )
+    if ($OfficialLyricsManifest) {
+        $lyricArguments += @('--official-manifest', (Resolve-Path -LiteralPath $OfficialLyricsManifest).Path)
+    }
+    if ($Resume) {
+        $lyricArguments += '--resume'
+    }
+    Invoke-Python $lyricArguments
+    $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
 }
 
 if ($state.status -in @('audio_truth_passed', 'full_interface_building', 'blocked_full_interface', 'full_interface_ready_for_validation')) {

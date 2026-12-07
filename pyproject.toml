@@ -25,6 +25,7 @@ dependencies = [
   "numpy>=1.26,<3",
   "pyphen>=0.17,<1",
   "regex>=2024.11.6,<2027",
+  "requests>=2.32,<3",
   "soundfile>=0.12,<1",
 ]
 
@@ -37,6 +38,7 @@ drums = [
 ]
 transcription = ["openai-whisper>=20240930,<20270000"]
 fast-transcription = ["faster-whisper>=1.1,<2"]
+alignment = ["torch>=2.3,<3", "torchaudio>=2.3,<3"]
 visual-qa = ["playwright>=1.49,<2"]
 dev = ["hatchling>=1.27,<2", "pytest>=8.3,<9", "ruff>=0.8,<1", "playwright>=1.49,<2", "numpy<2.5", "scipy<1.18"]
 all = [
@@ -45,6 +47,7 @@ all = [
   "openai-whisper>=20240930,<20270000",
   "faster-whisper>=1.1,<2",
   "playwright>=1.49,<2",
+  "torchaudio>=2.3,<3",
 ]
 
 [project.scripts]
@@ -73,6 +76,10 @@ karaokeizer-audit-player = "karaokeizer.audit_karaoke_player_visual:main"
 karaokeizer-serve = "karaokeizer.serve_karaoke:main"
 karaokeizer-render-cleanroom-player = "karaokeizer.render_cleanroom_player:main"
 karaokeizer-finish-cleanroom-interface = "karaokeizer.finish_cleanroom_interface:main"
+karaokeizer-prepare-cleanroom-lyrics = "karaokeizer.prepare_cleanroom_lyrics:main"
+karaokeizer-prepare-legacy-full-interface-upgrade = "karaokeizer.prepare_legacy_full_interface_upgrade:main"
+karaokeizer-promote-lyric-refresh = "karaokeizer.promote_lyric_refresh:main"
+karaokeizer-materialize-lrclib-lyrics = "karaokeizer.materialize_lrclib_lyrics:main"
 karaokeizer-promote = "karaokeizer.promote:main"
 karaokeizer-manifest-ssli = "karaokeizer.ssli_manifest:main"
 karaokeizer-prepare-ssli = "karaokeizer.prepare_ssli:main"

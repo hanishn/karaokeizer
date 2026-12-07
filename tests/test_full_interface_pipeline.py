@@ -5,15 +5,14 @@ import wave
 from pathlib import Path
 
 import pytest
-
 from karaokeizer.finish_cleanroom_interface import (
+    _publish,
     audit_full_interface,
     drumscript_events_path,
     finish,
     validate_policy,
 )
 from karaokeizer.multistem import sha256
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,6 +31,20 @@ def test_policy_rejects_partial_album_instrument_scope() -> None:
     policy["drum_scope"] = "selected_track"
     with pytest.raises(ValueError, match="all tracks"):
         validate_policy(policy)
+
+
+def test_full_interface_publication_stages_and_preserves_recovery_backup(tmp_path):
+    candidate = tmp_path / "candidate"
+    canonical = tmp_path / "canonical"
+    (candidate / "karaoke").mkdir(parents=True)
+    (canonical / "karaoke").mkdir(parents=True)
+    (candidate / "karaoke" / "data.json").write_text("new", encoding="utf-8")
+    (canonical / "karaoke" / "data.json").write_text("old", encoding="utf-8")
+    _publish(candidate, canonical)
+    assert (canonical / "karaoke" / "data.json").read_text(encoding="utf-8") == "new"
+    backups = list(canonical.glob(".karaoke.backup-*"))
+    assert len(backups) == 1
+    assert (backups[0] / "data.json").read_text(encoding="utf-8") == "old"
 
 
 def test_drumscript_adapter_uses_version_04_output_contract(tmp_path: Path) -> None:

@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
 import time
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -153,12 +155,33 @@ def audit_full_interface(
 
 def _publish(candidate: Path, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
-    for source in candidate.iterdir():
+    token = uuid.uuid4().hex
+    staged: list[tuple[Path, Path, Path]] = []
+    for source in sorted(candidate.iterdir()):
         target = destination / source.name
+        stage = destination / f".{source.name}.stage-{token}"
         if source.is_dir():
-            shutil.copytree(source, target, dirs_exist_ok=True)
+            shutil.copytree(source, stage)
         else:
-            shutil.copy2(source, target)
+            shutil.copy2(source, stage)
+        staged.append((source, stage, target))
+
+    swapped: list[tuple[Path, Path | None]] = []
+    try:
+        for source, stage, target in staged:
+            backup = destination / f".{source.name}.backup-{token}" if target.exists() else None
+            if backup is not None:
+                os.replace(target, backup)
+            swapped.append((target, backup))
+            os.replace(stage, target)
+    except Exception:
+        for target, backup in reversed(swapped):
+            if target.exists():
+                failed = destination / f".{target.name}.failed-{token}"
+                os.replace(target, failed)
+            if backup is not None and backup.exists():
+                os.replace(backup, target)
+        raise
 
 
 def _rerender_persisted_karaoke(candidate: Path, album_manifest: Path) -> Path:
@@ -362,7 +385,7 @@ def finish(
         measured = [
             track_timing.get(key)
             for key in ("six_stem_seconds", "bass_transcription_seconds", "full_drum_stage_seconds")
-            if isinstance(track_timing.get(key), (int, float))
+            if isinstance(track_timing.get(key), int | float)
         ]
         track_timing["full_interface_measured_seconds"] = round(sum(measured), 3)
     timings["album_measured_seconds"] = round(

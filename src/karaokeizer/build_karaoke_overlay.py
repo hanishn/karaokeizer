@@ -310,6 +310,24 @@ def analysis_cache_key(track: dict, transcript_hash: str, analysis_review_hash: 
     }
 
 
+def transcript_provenance_matches(track: dict, transcript: dict) -> bool:
+    if int(transcript.get("track", -1)) != int(track["number"]):
+        return False
+    timing = transcript.get("timing_alignment") or {}
+    if transcript.get("audio_source_role") == "original_mix":
+        source_hash = track.get("source_sha256")
+        return bool(
+            source_hash
+            and transcript.get("audio_source") == track.get("source_file")
+            and transcript.get("audio_source_sha256") == source_hash
+            and transcript.get("vocal_sha256") == source_hash
+            and timing.get("vocal_sha256") == track.get("vocal_sha256")
+        )
+    if transcript.get("vocal_sha256") != track.get("vocal_sha256"):
+        return False
+    return not timing or timing.get("vocal_sha256") == track.get("vocal_sha256")
+
+
 def apply_key_override(detected: dict, override: dict | None) -> dict:
     """Replace an estimated key only with explicit reviewed key metadata."""
 
@@ -598,10 +616,7 @@ def main() -> int:
             failures.append(f"missing transcript: {track['title']}")
             continue
         transcript = json.loads(transcript_path.read_text(encoding="utf-8"))
-        if (
-            transcript.get("vocal_sha256") != track["vocal_sha256"]
-            or int(transcript.get("track", -1)) != int(track["number"])
-        ):
+        if not transcript_provenance_matches(track, transcript):
             failures.append(f"transcript provenance mismatch: {track['title']}")
             continue
         # Never synthesize timing from a repeated chorus during a production

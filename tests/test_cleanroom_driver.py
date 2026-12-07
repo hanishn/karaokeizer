@@ -17,6 +17,10 @@ def test_cleanroom_policy_declares_independent_models_and_bounded_cycles():
     assert policy["draft_condition_on_previous_text"] is False
     assert policy["draft_vad_filter"] is False
     assert policy["terminal_ctc_model"] == "wav2vec2-asr-base-960h"
+    assert policy["lyric_timing_model"] == "wav2vec2-asr-base-960h"
+    assert policy["lyric_consensus_minimum_probability"] >= 0.55
+    assert policy["official_lyrics_maximum_edit_distance"] <= 0.65
+    assert policy["minimum_source_lyrics_token_coverage"] >= 0.5
 
 
 def test_cleanroom_driver_is_album_generic_and_contains_fail_closed_stages():
@@ -38,6 +42,7 @@ def test_cleanroom_driver_is_album_generic_and_contains_fail_closed_stages():
         "karaokeizer.audit_karaoke_transcripts",
         "karaokeizer.run_ctc_audio_truth_queue",
         "karaokeizer.build_terminal_audio_truth_ledger",
+        "karaokeizer.prepare_cleanroom_lyrics",
         "karaokeizer.finish_cleanroom_interface",
     }
     assert required_modules <= set(script.split("'"))
@@ -83,7 +88,11 @@ def test_cleanroom_driver_is_album_generic_and_contains_fail_closed_stages():
     assert "'blocked_full_interface'" in script
     assert "tools\\monitor_cleanroom_timings.py" in script
     assert "timing_monitor_pid" in script
+    assert "[ValidateSet('auto', 'lrclib')][string]$LyricsProvider = 'auto'" in script
+    assert "'--lyrics-provider', $LyricsProvider" in script
+    assert "blocked_lyric_preparation" in script
     assert script.index("final_transcripts") < script.index("karaokeizer.finish_cleanroom_interface")
+    assert script.index("karaokeizer.prepare_cleanroom_lyrics") < script.index("karaokeizer.finish_cleanroom_interface")
 
 
 def test_full_interface_policy_requires_every_track_and_established_workspaces():

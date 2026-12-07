@@ -28,7 +28,7 @@ def render(state_path: Path, ssli_root: Path, output_name: str) -> Path:
             return players[0]
         raise ValueError("recorded karaoke preview does not contain exactly one full player")
     cycles = state.get("cycles")
-    transcript_directory = state.get("final_transcripts")
+    transcript_directory = state.get("timing_aligned_transcripts") or state.get("final_transcripts")
     if not transcript_directory and isinstance(cycles, list) and cycles:
         transcript_directory = cycles[-1].get("output_transcripts")
     if not transcript_directory:

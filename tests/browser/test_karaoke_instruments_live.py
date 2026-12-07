@@ -275,9 +275,22 @@ def test_every_album_track_has_a_scheduled_ssli_bass():
         )
         page.select_option("#bass-sound", "acid")
         page.locator("#audio").evaluate("audio => audio.play()")
-        page.wait_for_timeout(500)
-        assert "Acid Bass ready" in page.locator("#bass-status").inner_text()
-        page.wait_for_timeout(1_500)
+        _wait_for(page, "() => document.querySelector('#bass-status').textContent.includes('Acid Bass ready')")
+
+        # Preset initialization is asynchronous. A fixture's first detected note can
+        # be shorter than that initialization (Heroes starts with a 244 ms note),
+        # so prove scheduling from a durable note after the engine is ready instead
+        # of allowing the selected note to expire while the fallback mix is active.
+        page.evaluate(
+            """() => {
+                audio.pause();
+                const note = instrumentBass.notes.find(item => item.end - item.start >= .25)
+                    || instrumentBass.notes[0];
+                audio.currentTime = Math.max(0, note.start - .02);
+            }"""
+        )
+        page.locator("#audio").evaluate("audio => audio.play()")
+        _wait_for(page, "() => window.__bassCalls > 0")
         state = page.evaluate(
             "({calls: window.__bassCalls, paused: audio.paused, time: audio.currentTime, "
             "timer: Boolean(bassTimer), next: bassNextNote, mode: instrumentAudioMode})"
