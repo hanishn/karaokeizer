@@ -10,7 +10,7 @@
   "drumsep_version": "1.0.0",
   "required_workspaces": ["karaoke", "drums", "bass", "mix"],
   "required_interface_modes": ["operator", "party"],
-  "interface_renderer_revision": "18",
+  "interface_renderer_revision": "19",
   "candidate_directory": "full-interface-candidate-v1",
   "receipt_schema": "karaokeizer-full-interface-verification/v1",
   "timing_schema": "karaokeizer-full-interface-timings/v1"

@@ -10,9 +10,9 @@ karaokeizer-serve --root "<path-to-album-output-parent>" --port 8003
 
 Open `http://127.0.0.1:8003/Karaoke%20Validation.html`. The launcher only
 selects an album; each link opens that album's real `<Album> - Karaoke.html`
-player in big-screen Party mode. The Operator control reveals the established
+player in big-screen Party mode. The persistent Album / Mixer control reveals the established
 Karaoke, Drums, Bass, and Mix workspaces for track selection, multitrack
-playback, timing, and setup. Party mode is a presentation layer over the same
+playback, timing, and setup; Karaoke View swaps back to presentation. Party mode is a presentation layer over the same
 canonical player and master clock, not a parallel player or media server.
 Albums without a rendered full player remain unavailable for validation.
 
@@ -20,8 +20,8 @@ Party mode is policy-bound and must provide:
 
 - a no-scroll viewport at 1280x720, 1920x1080, and 3840x2160;
 - bounded current and next lyric chunks with active-word highlighting;
-- explicit Start, Pause/Resume, Restart, Stop, Back 10 Seconds, Operator, and
-  Fullscreen controls plus guarded keyboard equivalents;
+- explicit Start, Pause/Resume, Restart, Stop, Back 10 Seconds, Fullscreen, and
+  a persistent Album / Mixer view switch plus guarded keyboard equivalents;
 - staged track selection that cannot interrupt an active singer;
 - a visible count-in and deliberate end-of-song handoff with no automatic
   album-order playback; and

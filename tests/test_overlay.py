@@ -129,5 +129,10 @@ def test_party_mode_extends_the_canonical_player_without_unsafe_auto_advance(tmp
     assert "function partyStart" in player
     assert "partySessionKey" in player and "localStorage.setItem" in player
     assert "b.onclick=()=>stageTrack(i)" in player
+    assert '>Album / Mixer</button>' in player
+    assert '>Karaoke View</button>' in player
+    assert "function showOperator()" in player
+    assert "picker.open=true" in player
+    assert "document.querySelector('#party-operator').onclick=showOperator" in player
     assert "if(current+1<tracks.length)load(current+1)" not in player
     assert "new URLSearchParams(location.search).get('mode')==='party'" in player

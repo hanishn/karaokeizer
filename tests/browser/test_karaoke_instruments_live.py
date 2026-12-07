@@ -503,6 +503,31 @@ def test_staged_track_selection_cannot_replace_a_paused_performance():
         browser.close()
 
 
+def test_party_and_album_views_can_be_swapped_with_track_picker_open():
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": 1920, "height": 1080})
+        page.add_init_script("localStorage.clear()")
+        separator = "&" if "?" in os.environ["KARAOKEIZER_KARAOKE_URL"] else "?"
+        page.goto(
+            os.environ["KARAOKEIZER_KARAOKE_URL"] + separator + "mode=party",
+            wait_until="domcontentloaded",
+            timeout=60_000,
+        )
+        swap = page.locator("#party-operator")
+        assert swap.is_visible()
+        assert swap.inner_text() == "Album / Mixer"
+        swap.click()
+        assert not page.locator("body").evaluate("body => body.classList.contains('party-mode')")
+        assert page.locator("#track-picker").evaluate("picker => picker.open")
+        assert page.locator("#list button").count() > 0
+        page.locator("#party-mode-button").click()
+        assert page.locator("body").evaluate("body => body.classList.contains('party-mode')")
+        assert swap.is_visible()
+        browser.close()
+
+
 @pytest.mark.parametrize("viewport", [(1280, 720), (1920, 1080), (3840, 2160)])
 def test_party_mode_is_a_no_scroll_ten_foot_lyric_surface(viewport):
     sync_api = pytest.importorskip("playwright.sync_api")
